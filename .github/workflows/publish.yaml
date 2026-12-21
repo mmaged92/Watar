@@ -1,0 +1,49 @@
+name: Publish Watar Home Assistant image
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test test/server.cjs
+      - name: Read version
+        id: version
+        run: |
+          value=$(sed -n 's/^version: "\([0-9.]*\)"/\1/p' homeassistant/config.yaml)
+          test -n "$value"
+          echo "value=$value" >> "$GITHUB_OUTPUT"
+      - name: Build and smoke test
+        run: |
+          docker build -t watar-test homeassistant
+          docker run --rm -d --name watar-test -p 127.0.0.1:18099:8099 watar-test
+          for n in {1..15}; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18099/ || true)
+            if [ "$code" = 403 ]; then break; fi
+            sleep 1
+          done
+          docker logs watar-test
+          docker stop watar-test
+          test "$code" = 403
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish tested image
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          image=ghcr.io/mmaged92/watar-amd64
+          docker tag watar-test "$image:$VERSION"
+          docker tag watar-test "$image:latest"
+          docker push "$image:$VERSION"
+          docker push "$image:latest"

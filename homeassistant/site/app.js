@@ -1,0 +1,164 @@
+import {coach} from './coach.js'
+import {lab,mountLab,closeLab,data as labData,chooseTool} from './lab.js'
+import {studio,mount,stopBeat} from './studio.js'
+import {date,total,plan,names,levels} from './model.js'
+                                   
+const exercises=[
+['ريشة الصد والرد','اختر وتراً مطلقاً. اعزف ببطء ضربة إلى أسفل ثم ضربة إلى أعلى. كرّر ثماني مرات مع إرخاء المعصم، ثم انتقل إلى الوتر المجاور.'],
+['نبضات متساوية','عدّ بصوت مسموع من واحد إلى أربعة وصفّق مع كل عدد. كرّر مع إبراز النبضة الأولى، ثم استبدل التصفيق بضربة ريشة.'],
+['جملة من مقام الراست','غنِّ دو، ري، مي نصف بيمول، فا. ارجع بالتدريج إلى دو واستمع إلى الاستقرار. هذه بداية مقام الراست على دو، وليست السلم الكامل.'],
+['الذاكرة السمعية','اعزف نغمة مريحة واستمع حتى يخفت الصوت. غنِّ النغمة من الذاكرة، ثم قارنها بالوتر. كرّر مع نغمة أخرى.'],
+['من الصوت إلى الوتر','اختر بداية أغنية تحفظها وغنِّ أول ثلاث نغمات. ابحث عن الأولى على العود ثم حدّد إن كانت الثانية أعلى أو أخفض. أضف الثالثة وكرّر دون غناء.'],
+['قراءة القيم الزمنية','في ميزان أربعة أرباع، اقرأ ♩ ♩ 𝅗𝅥 من اليسار. اعزف ضربة لكل من العدّتين الأولى والثانية ثم اترك الضربة الثالثة ترنّ حتى نهاية الرابعة.']]
+const lessons=[
+['التعرّف إلى الأوتار','اعزف كل وتر مطلقاً دون ضغط باليد اليسرى. أنصت إلى اختلاف الطبقات، ثم انتقل من أغلظ صوت إلى أحدّ صوت.'],
+exercises[0],exercises[1],exercises[3],exercises[2],exercises[4],exercises[5],
+['جمع المهارات','اختر جملة قصيرة من ذاكرتك، غنّها مع عدّ ثابت ثم اعزفها ثلاث مرات. لاحظ أي موضع يتغيّر فيه النبض.']]
+const nav=['الرئيسية','رحلتي','تدريب اليوم','تقدّمي','الإعدادات']
+const key='watar1',root=document.querySelector('#root') 
+const state=JSON.parse(localStorage.getItem(key)||'null')||{p:{name:'',minutes:30,goal:0,level:0},logs:{},done:[],dark:false}
+const p=state.p
+let page=0,skill=0,lesson=0,running=false,last=0,day=date()
+const save=()=>{try{localStorage.setItem(key,JSON.stringify(state))}catch{alert('تعذّر الحفظ. تحقّق من مساحة التخزين.')}}
+const esc=(v='')=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+const log=(d=day)    =>state.logs[d]||{}
+const targets=()=>plan(+p.minutes,+p.goal,log(date(-1)))
+const seconds=(i       )=>log()[i]?.s||0
+const fmt=(s       )=>Math.floor(s/60)+' د '+(s%60?s%60+' ث':'')
+const percent=(s       ,t       )=>Math.min(100,Math.floor(100*s/t))
+const bar=(n       )=>`<div class="track"><div style="width:${n}%"></div></div>`
+const btn=(a       ,t       ,c='')=>`<button type="button" class="${c}" data-a="${a}">${t}</button>`
+const heading=(t       )=>'<h1>'+t+'</h1>'
+const num=(i       )=>(i+1).toLocaleString('ar-EG',{minimumIntegerDigits:2})
+const ratings=['','أحتاج إلى مراجعة','مقبول','متقن في تقديري']
+function rows(){
+return targets().map((t,i)=>btn('play'+i,`<em>${num(i)}</em><span>${exercises[i][0]}<small>${names[i]} ${seconds(i)?' · '+fmt(seconds(i)):''}</small>${bar(percent(seconds(i),t))}</span><b>${fmt(t)}</b><i>${seconds(i)>=t?'✓':'←'}</i>`,'line')).join('')
+}
+const counts         =state.courseCounts??=[0,0]
+function course(){
+ if(!state.showOudline)return ''
+ const current=counts[0]<43?0:1
+ const steps=['الثانية','الثالثة'].map((name,i)=>{
+ const max=i?47:43
+ return `<section class="course"><h2>عودلاين · الخطوة ${name}</h2>
+ <a href="https://oudline.me/portal/course/step-${i+2}/lessons" target="_blank" rel="noopener noreferrer">فتح الخطوة ${name} على عودلاين ↗</a>
+ <p>${counts[i]} من ${max} درساً · ${percent(counts[i],max)}٪</p>${bar(percent(counts[i],max))}
+ ${page===7?`<label>عدد الدروس المكتملة في الخطوة ${name}<input type="number" name="step${i}" required min="0" max="${max}" value="${counts[i]}"></label>`:btn('go7','تحديث التقدّم وعرض الخطوتين ←')}</section>`
+ })
+ return page===7?heading('اشتراكي في عودلاين')+'<p>سجّل الدخول وشاهد الدروس على موقع عودلاين. عد إلى وتر لتحديث عدد الدروس يدوياً. يُحفظ العدد على هذا المتصفح فقط.</p><form>'+steps.join('')+'<button class="primary">حفظ التقدّم</button></form>':steps[current]
+}
+function home(){
+ const n=percent(total(log()),p.minutes*60),next=targets().findIndex((t,i)=>seconds(i)<t)
+ const today=new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long'}).format(new Date())
+ return `<article class="spread"><section class="intro"><small>أكاديمية العود المَشرقي · ${levels[p.level]}</small>
+ <h1>${p.name?'أهلاً '+esc(p.name)+'،<br>':''}موعدٌ مع العود</h1>
+ ${btn(!p.ready?'go4':'play'+Math.max(next,0),!p.ready?'خصّص خطتك ←':next<0?'تدرّب أكثر ←':n?'تابع التدريب ←':'ابدأ التدريب ←','ink')}</section>
+ <section class="practice"><small>${today}</small><h2>تمارين اليوم <b>${fmt(total(log()))} من ${p.minutes} دقيقة</b></h2>${bar(n)}${rows()}</section>
+ <section class="foot">${btn('go1','رحلتي التعليمية ←')}<small>${state.done.length} من ${lessons.length} دروس تأسيسية</small>${bar(percent(state.done.length,lessons.length))}${course()}</section></article>`
+}
+function options(k       ,label       ,values         ){
+return `<label>${label}<select name="${k}">${values.map((v,i)=>`<option value="${i}" ${+p[k]===i?'selected':''}>${v}</option>`).join('')}</select></label>`
+}
+function settings(){
+ const ability=['لم أبدأ بعد','قليلاً','بثقة']
+ return heading('خطتي الشخصية')+`<form><label class="integration"><input type="checkbox" name="oudlineEnabled" ${state.showOudline?'checked':''}>إظهار رابط عودلاين في وتر</label>
+<small>اختياري للمشتركين. سجّل الدخول لدى عودلاين وحدّث تقدّمك يدوياً في وتر. إخفاء الرابط يحفظ تقدّمك.</small><h2>بيانات التدريب</h2><div class="fields">${[['name','الاسم'],['experience','منذ متى تعزف؟'],['style','الموسيقى المفضلة'],['tuning','دوزان العود']].map(([k,t])=>`<label>${t}<input name="${k}" maxlength="36" value="${esc(p[k])}"></label>`).join('')}
+ ${options('level','مستواي',levels)}${options('goal','أريد التركيز على',names)}
+ <label>الدقائق اليومية (من ٦ إلى ٢٤٠)<input type="number" name="minutes" required min="6" max="240" value="${p.minutes}"></label></div>
+ <h2>تقييم ذاتي</h2><div class="fields">${options('read','أقرأ النوتة',ability)}${options('maq','أفهم المقامات',ability)}${options('ear','أميّز النغمات',ability)}${options('play','أعزف بالسماع',ability)}</div>
+ <h2>اختبار عملي اختياري</h2><p>صفّق أربع نبضات متساوية ثم اعزفها على وتر مطلق. غنِّ ثلاث نغمات وحاول تكرارها على العود.</p>
+ ${options('test','كيف كان أداؤك؟',['تخطّي الاختبار','صعب','نجحت جزئياً','نجحت بسهولة'])}
+ <p id="suggest"></p><button class="primary">حفظ الخطة</button> ${btn('theme',state.dark?'الوضع الفاتح':'الوضع الداكن')}
+ </form><p>تُحفظ بياناتك على هذا المتصفح فقط.</p>`
+}
+function stats(){
+ const days=Object.keys(state.logs).sort().reverse()
+ let streak=0,start=total(log())?0:1
+ while(total(log(date(-start-streak))))streak++
+ return heading('تقدّمي')+coach(state,labData,date,total)+`<h2>${fmt(days.reduce((a,d)=>a+total(log(d)),0))} تدريب · ${streak} أيام متتالية</h2>
+ <div class="cols"><section><h2>آخر سبعة أيام</h2>${Array.from({length:7},(_,i)=>{const d=date(-i),s=total(log(d));return '<p>'+d+' · '+fmt(s)+'</p>'+bar(percent(s,p.minutes*60))}).join('')}
+ <p>الأشرطة تقارن وقت التدريب بهدفك اليومي الحالي.</p>
+ <details><summary>كل الجلسات اليومية</summary>${days.map(d=>'<p>'+d+' · '+fmt(total(log(d)))+'</p>').join('')}</details></section>
+ <aside><h2>المهارات</h2>${names.map((v,i)=>{const r=days.map(d=>log(d)[i]?.r).find(Boolean);return '<p>'+v+' · '+fmt(days.reduce((a,d)=>a+(log(d)[i]?.s||0),0))+'<small>آخر تقييم ذاتي: '+(ratings[r]||'لم تقيّم بعد')+'</small></p>'}).join('')}</aside></div>`
+}
+function timer(){
+ return btn('go2','→ خطة اليوم')+heading(exercises[skill][0])+'<p>'+exercises[skill][1]+'</p><div class="clock" dir="ltr"></div>'+bar(0)+
+ '<p>الهدف اليومي: '+fmt(targets()[skill])+'</p>'+btn('toggle',running?'إيقاف مؤقت':'ابدأ المؤقت','primary')+btn('go2','حفظ وعودة')+
+ '<h2>كيف كان أداؤك؟</h2>'+ratings.slice(1).map((r,i)=>btn('rate'+(i+1),r,log()[skill]?.r===i+1?'active':'')).join('')+'<p id="note"></p>'
+}
+function render(){stopBeat();closeLab()
+ document.body.classList.toggle('dark',state.dark)
+ const views=[home,()=>heading('رحلتي التعليمية')+course()+'<h2>دروس وتر</h2>'+bar(percent(state.done.length,lessons.length))+lessons.map(([v],i)=>btn('lesson'+i,`<em>${num(i)}</em><span>${v}</span>${state.done.includes(i)?'✓':'←'}`,'line')).join(''),
+ ()=>heading('تدريب اليوم')+'<p>'+fmt(total(log()))+' من '+p.minutes+' دقيقة · '+btn('go4','تعديل الخطة')+'</p>'+rows(),stats,settings,timer,
+ ()=>btn('go1','→ رحلتي')+heading(lessons[lesson][0])+'<p>'+lessons[lesson][1]+'</p>'+btn('complete',state.done.includes(lesson)?'إلغاء علامة الإكمال':'أتممت الدرس','primary'),course,studio,lab]
+ root.innerHTML=`<header><div>${btn('go0','وتر','logo')}<nav>${nav.map((v,i)=>btn('go'+i,v,page===i?'active':'')).join('')}${btn("go8","الإيقاع",page===8?"active":"")}${btn("go9","الأدوات",page===9?"active":"")}</nav>${btn('theme',state.dark?'☀':'☾','moon')}</div></header><main class="${[1,2,4,5,6,7,8,9].includes(page)?'narrow':''}">${views[page]()}</main>`
+ document.querySelector('.moon') .setAttribute('aria-label','تبديل المظهر')
+ if(page===9)mountLab();if(page===8)mount((seconds       )=>{const today=state.logs[date()]??={};const entry=today[1]??={s:0};entry.s+=seconds;save()});if(page===5)paint()
+ if(page===4)suggest()
+}
+function suggest(){
+ const f=new FormData(document.querySelector('form') )
+ const sum=['read','maq','ear','play'].reduce((n,k)=>n+Number(f.get(k)),0)
+ const score=sum+Number(f.get('test'))
+ document.querySelector('#suggest') .textContent='نقطة بداية مقترحة حسب إجاباتك: '+levels[Math.floor(score/3)]+' · يمكنك اختيار مستواك أعلاه.'
+}
+function paint(){
+ const s=seconds(skill)
+ document.querySelector('.clock') .textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')
+ document.querySelector             ('.track div') .style.width=percent(s,targets()[skill])+'%'
+}
+function tick(){
+ if(date()!==day){running=false;day=date();if(page!==4&&page!==8&&page!==9)render();return}
+ if(!running)return
+ const delta=Math.floor((Date.now()-last)/1000)
+ if(delta<1)return
+ last+=delta*1000
+ const today=state.logs[day]??={}
+ const entry=today[skill]??={s:0}
+ entry.s+=delta;save();paint()
+}
+setInterval(tick,250)
+window.addEventListener('pagehide',()=>{closeLab();tick();running=false;if(page===5)render()})
+root.addEventListener('change',()=>{if(page===4)suggest()})
+root.addEventListener('submit',e=>{
+ e.preventDefault()
+ if(page===7){
+ const data=new FormData(e.target                   )
+ counts[0]=Number(data.get('step0'));counts[1]=Number(data.get('step1'))
+ save();page=0;render();scrollTo(0,0);return
+ }
+ const profile=new FormData(e.target                   )
+ state.showOudline=profile.has('oudlineEnabled')
+ profile.delete('oudlineEnabled')
+ Object.assign(p,Object.fromEntries(profile),{ready:true})
+ save();page=0;render();scrollTo(0,0)
+})
+root.addEventListener('click',e=>{
+ const a=(e.target           ).closest('button')?.dataset.a
+ if(!a)return
+ if(a==='theme'){state.dark=!state.dark;document.body.classList.toggle('dark',state.dark);save();document.querySelector('.moon') .textContent=state.dark?'☀':'☾';const b=document.querySelector('form [data-a=theme]');if(b)b.textContent=state.dark?'الوضع الفاتح':'الوضع الداكن';return}
+ tick()
+ if(a.startsWith('rate')){
+ if(!seconds(skill)){document.querySelector('#note') .textContent='ابدأ المؤقت وتدرّب أولاً.';return}
+ log()[skill].r=Number(a.slice(-1));save();render();return}
+ if(a==='toggle'){running=!running;last=Date.now();render();return}
+ running=false
+ const i=Number(a.slice(-1))
+ if(a.startsWith('train')){chooseTool(i);page=9}
+ if(a.startsWith('go'))page=i
+ if(a.startsWith('play')){skill=i;page=5}
+ if(a.startsWith('lesson')){lesson=i;page=6}
+ if(a==='complete'){state.done=state.done.includes(lesson)?state.done.filter((n       )=>n!==lesson):[...state.done,lesson];save();page=1}
+ render();scrollTo(0,0)
+})
+render()
+if(window.top===window.self && ['/', '/index.html'].includes(location.pathname) && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js')
+
+
+
+
+
+
+
+
+

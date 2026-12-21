@@ -1,0 +1,6 @@
+*
+!site/
+!site/**
+!licenses/
+!licenses/**
+!server.cjs

@@ -1,0 +1,27 @@
+const version='watar-24'
+self.oninstall=e=>e.waitUntil(caches.open(version).then(c=>c.addAll(['./','index.html','style.css','cairo.css','tile.svg','studio.png','app.js','studio.js','beat.js','lab.js','fsrs.js','coach.js','work.js','sheet.js','bravura.css','editor.js','listener.js','follow.js','midi.js','notation.js','pdf.js','pdf.worker.js','music.js','model.js','manifest.webmanifest','192.png','512.png'])).then(()=>self.skipWaiting()))
+self.onactivate=e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('watar-')&&k!==version).map(k=>caches.delete(k)))))
+self.onfetch=e=>e.respondWith(caches.open(version).then(c=>c.match(e.request)).then(hit=>hit||fetch(e.request)))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
