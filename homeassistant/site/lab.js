@@ -83,13 +83,26 @@ const scaleList=scales.map(s=>s[0])
 const scaleSel=()=>sel('scale','المقام',scaleList,scale)
 const current=()=>scoreNotes(scales[scale],scales[scale][1]+transpose)
 const motifs=[[0,1,2,1,0],[0,1,2,3,1,0],[0,1,2,3,2,1,0],[3,2,1,0],[0,2,4,3,2,1,0],[0,2,4,2,0],[0,1,2,3,2,0],[0,1,2,1,0]]
-// First two ajnas for these specific scale variants: start, second jins, end (inclusive).
-const joins=[[4,0,7],[3,4,6],[3,4,6],[3,4,6],[4,3,7],[4,5,7],[2,2,5],[2,0,5]]
+// Zero-based ranges for the displayed variants. Saba overlaps Hijaz on F and G-flat.
+const ajnas=[
+ [4,4,'راست علوي',7],
+ [3,3,'نهاوند',7],
+ [3,3,'نهاوند',7],
+ [3,3,'نهاوند',7],
+ [4,4,'كرد',7],
+ [4,4,'عجم علوي',7],
+ [3,2,'حجاز',5],
+ [2,2,'راست علوي',5]
+]
+function jinsParts(){
+ const [rootEnd,branchStart,branchName,branchEnd]=ajnas[scale]
+ const range=(start,end)=>Array.from({length:end-start+1},(_,i)=>start+i)
+ return {lower:['جنس الأصل',scaleList[scale],range(0,rootEnd)],upper:['جنس الفرع',branchName,range(branchStart,branchEnd)]}
+}
 const intervalLabel=q=>(q>=4?String(Math.floor(q/4)):'')+['','¼','½','¾'][q%4]
 let maqTimer,maqMode=0,echoIndex=0,quiz=null
 function academy(){
  const seq=current(),saved=JSON.parse(localStorage.getItem('watarMaqamat')||'{}')
- const [joint,upper,end]=joins[scale]
  echoIndex=0;quiz=null
  const tabs=['استماع','ردّد','اختبار']
  const modes=tabs.map((t,i)=>'<button data-l="mode'+i+'" aria-pressed="'+(maqMode===i)+'">'+t+'</button>').join('')
@@ -97,12 +110,15 @@ function academy(){
  const head='<div class="maq"><div class="maqModes">'+modes+'</div>'
  if(maqMode===2)return head+'<div class="maqQuiz"><h2>'+'ما المقام؟'+'</h2>'+b('ask','▶ '+'استماع')+'<div id="maqChoices"></div><p id="maqStatus" role="status"></p></div></div>'
  const [halfSharp,halfFlat,flat,sharp]=['نصف دييز','نصف بيمول','بيمول','دييز']
- const keys=seq.map((n,i)=>'<button data-l="tone'+i+'" aria-label="'+label(n)+'"><small>'+(i+1)+'</small>'+label(n).replace(/ -?\d+$/,'').replace(' '+halfSharp,'↑').replace(' '+halfFlat,'↓').replace(' '+flat,'♭').replace(' '+sharp,'♯')+'</button>').join('')
+ const short=n=>label(n).replace(/ -?\d+$/,'').replace(' '+halfSharp,'↑').replace(' '+halfFlat,'↓').replace(' '+flat,'♭').replace(' '+sharp,'♯')
+ const keys=seq.map((n,i)=>'<button data-l="tone'+i+'" aria-label="'+label(n)+'">'+short(n)+'</button>').join('')
+ const groups=Object.entries(jinsParts()).map(([action,[title,name,steps]])=>
+  b(action,'<strong>'+title+'</strong><span>▶ '+name+'</span><small dir="ltr">'+steps.map(i=>'<bdi>'+short(seq[i])+'</bdi>').join(' · ')+'</small>')).join('')
  return head+'<div class="maqSelect">'+scaleSel()+'<span id="maqStars">★ '+stars+' / 8</span></div>'+
  '<div class="maqActions">'+(maqMode?b('example','▶ اسمع وكرّر'):b('up','▶ السلم')+b('example','جملة تدريبية')+'<label class="integration"><input type="checkbox" id="maqLoop">تكرار</label>')+b('stop','إيقاف')+'</div>'+
  scaleStaff(seq,i=>'tone'+i,label)+'<div class="maqSteps" dir="ltr" aria-label="المسافات بالتون">'+scales[scale][2].slice(1).map((q,i)=>'<span>'+intervalLabel(q-scales[scale][2][i])+'</span>').join('')+'</div><div class="maqKeys" dir="ltr">'+keys+'</div>'+
+ (maqMode?'':'<div class="ajnas">'+groups+'</div>')+
  '<p role="status" id="maqStatus">'+(maqMode?'استمع ثم كرّر الجملة على المفاتيح':scales[scale][4])+'</p>'+
- (maqMode?'':'<div class="ajnas">'+b('lower','<small>جنس الأصل · 1–'+(joint+1)+'</small>▶ '+scaleList[scale])+b('upper','<small>الجنس الثاني · '+(joint+1)+'–'+(end+1)+'</small>▶ '+scaleList[upper])+'</div>')+
  '<details><summary>'+'تفاصيل المقام والمقارنة'+'</summary>'+maqDetails()+'</details></div>'
 }
 function highlight(i){
@@ -134,8 +150,8 @@ function maqAction(a,i){
  clearTimeout(maqTimer);highlight()
  if(a==='stop'){echoIndex=0;status.textContent='';return false}
  if(['example','up','down','lower','upper'].includes(a)){
-  const [joint,,end]=joins[scale],degrees=seq.map((_,j)=>j)
-  const steps=a==='example'?pattern:a==='lower'?degrees.slice(0,joint+1):a==='upper'?degrees.slice(joint,end+1):a==='down'?degrees.reverse():degrees
+  const degrees=seq.map((_,j)=>j)
+  const steps=jinsParts()[a]?.[2]??(a==='example'?pattern:a==='down'?degrees.reverse():degrees)
   const step=60/Number(document.querySelector('#pbpm').textContent)
   play(steps.map(j=>seq[j]),step)
   echoIndex=-1

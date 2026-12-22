@@ -380,3 +380,8 @@ html:lang(en) .pmetro .prow{flex-wrap:wrap}
 .maqKeys button{font-size:clamp(16px,3.5vw,21px);font-weight:700}
 .maqKeys button:first-child{border-color:var(--green)}
 .maq .staff svg{margin-block:-2% -4%}
+.maq .ajnas{margin-top:16px;align-items:stretch}
+.maq .ajnas button{background:color-mix(in srgb,var(--green) 5%,var(--bg));padding:8px 2px;line-height:1.6}
+.maq .ajnas strong{display:block;color:var(--ink);font-size:17px}
+.maq .ajnas small{color:var(--ink);font-size:14px}
+.maq .ajnas button:last-child{background:color-mix(in srgb,var(--accent) 7%,var(--bg));color:var(--accent)}
