@@ -339,3 +339,42 @@ html:lang(en) .pmetro .prow{flex-wrap:wrap}
  header nav>.more summary{display:flex;align-items:center;justify-content:center;height:100%}
  .studyList button{padding:12px 10px;font-size:15px}
 }
+/* Maqamat */
+#lab article:has(.maq) h1{margin:0 0 10px}
+.maqModes,.maqActions,.maqSelect,.ajnas,#maqChoices{display:flex;align-items:center;gap:8px}
+.maqModes{background:var(--line);border-radius:14px;padding:4px}
+.maqModes button,.ajnas button,#maqChoices button{flex:1;border-radius:11px}
+#lab .maqModes [aria-pressed=true]{background:var(--bg);box-shadow:0 2px 5px #0001;color:var(--ink)}
+.maqSelect label{display:flex;align-items:center;gap:12px;flex:1;margin:12px 0}
+.maqSelect select{flex:1;font-weight:bold;font-size:20px;padding:5px}
+#maqStars{font-weight:700;color:var(--accent);direction:ltr}
+.maqActions{justify-content:center;flex-wrap:wrap}
+.maqActions label{margin:0}
+#lab .maqActions button:first-child,#lab .maqQuiz button[data-l=ask]{background:var(--green);color:var(--bg);border-radius:22px;padding:7px 16px}
+.maq .staff svg{width:100%;height:auto}
+.maq .staff .caption{font-size:13px}
+.maqKeys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.maqKeys button,.ajnas button,#maqChoices button{border:1px solid var(--line);padding:8px 1px}
+.maqKeys button{border-radius:6px 6px 12px 12px;box-shadow:0 3px var(--line);min-height:74px;touch-action:manipulation;color:var(--ink);font-size:18px}
+.maqKeys small,.ajnas small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
+#lab .maqKeys button.sounding{background:#ffcf7d;color:#112e36;transform:translateY(2px)}
+.maq .staff g.sounding rect{fill:#f5b348;fill-opacity:.5}
+.maqQuiz{text-align:center;padding:14px 0}
+.maqQuiz h2{justify-content:center}
+#maqChoices{margin-top:18px}
+#maqStatus{margin:16px auto;text-align:center;font-size:16px;line-height:1.6}
+@media(max-width:540px){
+ .maqActions{gap:4px;font-size:14px}
+ .maqActions button,.maqModes button{padding:6px}
+ .maqKeys button{font-size:14px;min-height:60px}
+ .maqKeys{gap:2px}
+ .maq .staff .caption{font-size:17px}
+ .maq .staff svg{min-width:0}
+}
+.maqSteps{margin:0 6.25% 5px;display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font:700 18px/1.4 system-ui;color:var(--green)}
+.maqKeys small{display:none}
+.maq .staff{margin-bottom:5px}
+.maq .staff .caption{display:none}
+.maqKeys button{font-size:clamp(16px,3.5vw,21px);font-weight:700}
+.maqKeys button:first-child{border-color:var(--green)}
+.maq .staff svg{margin-block:-2% -4%}

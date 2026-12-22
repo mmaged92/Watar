@@ -19,6 +19,7 @@ export function lab(){return '<section id="lab"><article></article></section>'}
 let tab=5,target=-1,scale=0,transpose=0,question,deckIndex=0,phrase=[],hint=0,attempt=[],root=60
 function silence(){bus?.disconnect();bus=null}
 export function closeLab(){
+ clearTimeout(maqTimer)
  token++;silence();clearInterval(interval);stream?.getTracks().forEach(t=>t.stop());stream=null;closeWorkspace()
 }
 export function play(seq,step=.52,drone=false){
@@ -81,12 +82,99 @@ function meter(result){
 const scaleList=scales.map(s=>s[0])
 const scaleSel=()=>sel('scale','Maqam',scaleList,scale)
 const current=()=>scoreNotes(scales[scale],scales[scale][1]+transpose)
+const motifs=[[0,1,2,1,0],[0,1,2,3,1,0],[0,1,2,3,2,1,0],[3,2,1,0],[0,2,4,3,2,1,0],[0,2,4,2,0],[0,1,2,3,2,0],[0,1,2,1,0]]
+// First two ajnas for these specific scale variants: start, second jins, end (inclusive).
+const joins=[[4,0,7],[3,4,6],[3,4,6],[3,4,6],[4,3,7],[4,5,7],[2,2,5],[2,0,5]]
+const intervalLabel=q=>(q>=4?String(Math.floor(q/4)):'')+['','¼','½','¾'][q%4]
+let maqTimer,maqMode=0,echoIndex=0,quiz=null
 function academy(){
+ const seq=current(),saved=JSON.parse(localStorage.getItem('watarMaqamat')||'{}')
+ const [joint,upper,end]=joins[scale]
+ echoIndex=0;quiz=null
+ const tabs=['Listen','Echo','Quiz']
+ const modes=tabs.map((t,i)=>'<button data-l="mode'+i+'" aria-pressed="'+(maqMode===i)+'">'+t+'</button>').join('')
+ const stars=scaleList.filter((_,i)=>saved[i]).length
+ const head='<div class="maq"><div class="maqModes">'+modes+'</div>'
+ if(maqMode===2)return head+'<div class="maqQuiz"><h2>'+'Which maqam?'+'</h2>'+b('ask','▶ '+'Listen')+'<div id="maqChoices"></div><p id="maqStatus" role="status"></p></div></div>'
+ const [halfSharp,halfFlat,flat,sharp]=['نصف دييز','half-flat','بيمول','دييز']
+ const keys=seq.map((n,i)=>'<button data-l="tone'+i+'" aria-label="'+label(n)+'"><small>'+(i+1)+'</small>'+label(n).replace(/ -?\d+$/,'').replace(' '+halfSharp,'↑').replace(' '+halfFlat,'↓').replace(' '+flat,'♭').replace(' '+sharp,'♯')+'</button>').join('')
+ return head+'<div class="maqSelect">'+scaleSel()+'<span id="maqStars">★ '+stars+' / 8</span></div>'+
+ '<div class="maqActions">'+(maqMode?b('example','▶ Listen and repeat'):b('up','▶ Scale')+b('example','Practice phrase')+'<label class="integration"><input type="checkbox" id="maqLoop">Loop</label>')+b('stop','Stop')+'</div>'+
+ scaleStaff(seq,i=>'tone'+i,label)+'<div class="maqSteps" dir="ltr" aria-label="Intervals in whole tones">'+scales[scale][2].slice(1).map((q,i)=>'<span>'+intervalLabel(q-scales[scale][2][i])+'</span>').join('')+'</div><div class="maqKeys" dir="ltr">'+keys+'</div>'+
+ '<p role="status" id="maqStatus">'+(maqMode?'Listen, then repeat the phrase on the keys.':scales[scale][4])+'</p>'+
+ (maqMode?'':'<div class="ajnas">'+b('lower','<small>Root jins · 1–'+(joint+1)+'</small>▶ '+scaleList[scale])+b('upper','<small>Second jins · '+(joint+1)+'–'+(end+1)+'</small>▶ '+scaleList[upper])+'</div>')+
+ '<details><summary>'+'Maqam details and comparison'+'</summary>'+maqDetails()+'</details></div>'
+}
+function highlight(i){
+ document.querySelectorAll('.maq .sounding').forEach(el=>el.classList.remove('sounding'))
+ if(i!=null)document.querySelectorAll('.maq [data-l="tone'+i+'"]').forEach(el=>el.classList.add('sounding'))
+}
+function maqAction(a,i){
+ const status=$('#maqStatus'),pattern=motifs[scale],seq=current()
+ if(a.startsWith('mode')){maqMode=i;view();if(i===2)maqAction('ask');return true}
+ if(a==='ask'){
+  if(!quiz||quiz.done){
+   const index=rand(scales.length),choices=new Set([index])
+   while(choices.size<3)choices.add(rand(scales.length))
+   quiz={index,done:false}
+   $('#maqChoices').innerHTML=[...choices].sort((x,y)=>x-y).map(j=>b('answer'+j,scaleList[j])).join('')
+   status.textContent=''
+   $('[data-l=ask]').textContent='▶ '+'Repeat'
+  }
+  play(scoreNotes(scales[quiz.index],60).slice(0,5).concat(60))
+  return true
+ }
+ if(a.startsWith('answer')&&quiz&&!quiz.done){
+  quiz.done=true
+  status.textContent=(i===quiz.index?'✓ '+'Correct':'✗ '+'Correct answer')+' · '+scaleList[quiz.index]
+  $('#maqChoices').querySelectorAll('button').forEach(el=>{el.disabled=true})
+  $('[data-l=ask]').textContent='New question'
+  return true
+ }
+ clearTimeout(maqTimer);highlight()
+ if(a==='stop'){echoIndex=0;status.textContent='';return false}
+ if(['example','up','down','lower','upper'].includes(a)){
+  const [joint,,end]=joins[scale],degrees=seq.map((_,j)=>j)
+  const steps=a==='example'?pattern:a==='lower'?degrees.slice(0,joint+1):a==='upper'?degrees.slice(joint,end+1):a==='down'?degrees.reverse():degrees
+  const step=60/Number(document.querySelector('#pbpm').textContent)
+  play(steps.map(j=>seq[j]),step)
+  echoIndex=-1
+  let k=0
+  function advance(){
+   if(k===steps.length){
+    highlight();echoIndex=0
+    if($('#maqLoop')?.checked){maqAction(a,i);return}
+    status.textContent=maqMode?'Your turn'+' · 0 / '+steps.length:scales[scale][4]
+    return
+   }
+   const j=steps[k++];highlight(j);status.textContent=label(seq[j])+' · '+k+' / '+steps.length
+   maqTimer=setTimeout(advance,step*1000)
+  }
+  maqTimer=setTimeout(advance,50)
+  return true
+ }
+ if(a.startsWith('tone')){
+  highlight(i);play([seq[i]]);maqTimer=setTimeout(()=>highlight(),450)
+  if(!maqMode){status.textContent=label(seq[i]);return true}
+  if(echoIndex<0||echoIndex===pattern.length)echoIndex=0
+  if(i!==pattern[echoIndex]){
+   status.textContent='Try key'+' · '+label(seq[pattern[echoIndex]])
+  }else if(++echoIndex===pattern.length){
+   const saved=JSON.parse(localStorage.getItem('watarMaqamat')||'{}')
+   saved[scale]=true;localStorage.setItem('watarMaqamat',JSON.stringify(saved))
+   $('#maqStars').textContent='★ '+Object.keys(saved).length+' / 8'
+   status.textContent='★ '+'Well done'+' · '+scaleList[scale]
+  }else status.textContent='✓ '+echoIndex+' / '+pattern.length
+  return true
+ }
+ return false
+}
+function maqDetails(){
  const s=scales[scale],seq=current()
  return '<details><summary>Before you play · Notes and ajnas</summary><p>An octave contains twelve semitones. A half-flat lowers pitch by a quarter tone in this model. A jins is a group of notes with a distinct melodic character. The tonic is the point of resolution. The ghammaz is an important pivot for modulation. Sayr describes how a maqam unfolds through its phrases.</p></details>'+
- scaleSel()+sel('transpose','Transpose tonic in semitones',Array.from({length:13},(_,i)=>i-6),transpose+6)+
- '<p>Root jins · '+s[3]+' – tonic · '+label(seq[0])+'</p><div dir="ltr">'+seq.map((n,i)=>b('tone'+i,label(n))).join('')+'</div>'+scaleStaff(seq,i=>'tone'+i,label)+'<small>Quarter-tone intervals from the left</small><div dir="ltr">'+s[2].slice(1).map((n,i)=>n-s[2][i]).join(' — ')+'</div><p>'+s[4]+'</p>'+
- b('up','Ascending')+b('down','Descending')+b('phrase','Practice phrase')+b('drone','Drone')+b('stop','Stop')+
+ sel('transpose','Transpose tonic in semitones',Array.from({length:13},(_,i)=>i-6),transpose+6)+
+ '<p>Root jins · '+s[3]+' – tonic · '+label(seq[0])+'</p><small>Intervals in whole tones · 1 = Whole tone · ½ = Semitone · ¼ = Quarter tone</small><p>'+s[4]+'</p>'+
+ b('down','Descending')+b('drone','Drone')+b('stop','Stop')+
  sel('compare','Compare on the same tonic',scaleList,(scale+1)%8)+b('both','Listen and compare')+'<p id="feedback"></p><small>Equal-step teaching examples. Pitch and phrasing vary by performance. Transposed note names are approximate.</small>'
 }
 const cardNotes=i=>scoreNotes(scales[i]).slice(0,4)
@@ -160,6 +248,7 @@ export function mountLab(){
  el.onclick=e=>{
  const a=e.target.closest('[data-l]')?.dataset.l;if(!a)return
  const i=Number(a.match(/\d+$/)?.[0])
+ if(tab===1&&maqAction(a,i))return
  if(a.startsWith('tab')){tab=i;view();return}
  if(a==='stop'){closeLab();if(!tab)meter(null)}
  if(a==='mic'){meter(null);mic(meter)}
@@ -203,6 +292,6 @@ export function mountLab(){
  }
 }
 
-export function chooseTool(index){tab=index}
+export function chooseTool(index){tab=index;maqMode=0}
 
 
