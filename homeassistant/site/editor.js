@@ -56,6 +56,19 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const actions=$('run').parentElement
  actions.before($('rangePlay'),$('fromNote'))
  $('seek').parentElement.after(actions)
+ $('halt').insertAdjacentHTML('afterend','<button type="button" id="scoreMute" title="كتم صوت النوتة"></button>')
+ let output=null,muted=localStorage.getItem('watar-score-muted')==='1'
+ function showMute(){
+  $('scoreMute').setAttribute('aria-pressed',String(muted))
+  $('scoreMute').textContent=muted?'🔇 تشغيل الصوت':'🔊 كتم'
+ }
+ $('scoreMute').onclick=()=>{
+  muted=!muted
+  if(output)output.gain.setTargetAtTime(muted?0:1,output.context.currentTime,.004)
+  showMute()
+  localStorage.setItem('watar-score-muted',muted?'1':'0')
+ }
+ showMute()
  actions.append($('testPitch'))
  actions.insertAdjacentHTML('beforeend','<button id="correct">تصحيح النغمة</button>')
  $('testPitch').textContent='اعزف معي'
@@ -66,6 +79,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const mic=follower(el,data,save,score,(x,i)=>{scroll(x);if(i!=null)position(i)},()=>parts,stop,inputFactory)
  const pdf=sheet(el,tempo,stop)
  function stop(){
+ output=null
  mic.end()
  clearInterval(interval);cancelAnimationFrame(frame);audio?.close();audio=null
  $('needle').hidden=true
@@ -281,6 +295,9 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const ctx=audio=new AudioContext()
  await ctx.resume();if(audio!==ctx)return
  const timed=practice==='test'
+ const mix=output=ctx.createGain()
+ mix.gain.value=muted?0:1
+ mix.connect(ctx.destination)
  const review=practice?await mic.open(ctx,index,endIndex,15/tempo(),timed):null
  if(audio!==ctx||practice==='wait'||(timed&&!review))return
  const origin=parts.find(p=>p.index===index).t
@@ -298,13 +315,13 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  if(cursor>=span&&!repeat())break
  if(cursor<0){
  const t=start+cursor*unit
- if(t>=ctx.currentTime)sound(ctx,ctx.destination,t,cursor%(score.beats*4)?'n':'a',0)
+ if(t>=ctx.currentTime)sound(ctx,mix,t,cursor%(score.beats*4)?'n':'a',0)
  cursor+=4;continue
  }
  const tick=origin+cursor%span,time=start+cursor*unit
  cursor++
  if(time<ctx.currentTime)continue
- if(mode!==1&&tick%4===0)sound(ctx,ctx.destination,time,tick%(score.beats*4)?'n':'a',0)
+ if(mode!==1&&tick%4===0)sound(ctx,mix,time,tick%(score.beats*4)?'n':'a',0)
  const n=score.notes[events.get(tick)]
  if(mode===2||!n||n.p===null)continue
  const o=ctx.createOscillator(),g=ctx.createGain()
@@ -312,7 +329,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  g.gain.setValueAtTime(.0001,time);g.gain.linearRampToValueAtTime(.22,time+.008)
  g.gain.exponentialRampToValueAtTime(.09,time+n.d*unit*.88)
  g.gain.linearRampToValueAtTime(0,time+n.d*unit)
- o.connect(g).connect(ctx.destination);o.start(time);o.stop(time+n.d*unit)
+ o.connect(g).connect(mix);o.start(time);o.stop(time+n.d*unit)
  }
  }
  function move(){

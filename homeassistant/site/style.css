@@ -216,6 +216,8 @@ meter,progress{accent-color:var(--green)}
 .scorePage #scoreScroll{border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--bg),white 5%)}
 .scoreActions{justify-content:center;gap:8px}
 .scoreActions button{min-width:86px}
+#scoreMute{border:1px solid var(--line)}
+#scoreMute[aria-pressed=true]{background:#123b46;color:#fff}
 .withMic{border:1px solid var(--green)}
 #scoreStatus{text-align:center;font-size:14px}
 .scorePage #lab article>details:not(.importOptions){margin:0;border-bottom:0}
