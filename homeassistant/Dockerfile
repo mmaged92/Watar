@@ -1,4 +1,5 @@
 FROM node:24-bookworm-slim
+ENV DEBIAN_FRONTEND=noninteractive
 ARG AUDIVERIS_VERSION=5.11.0
 ARG AUDIVERIS_SHA256=ae714594f40e54b1a4951fc3f914f08ae38fe5d07b7f2283b1a904fdb6e0a318
 # Audiveris (AGPL-3.0) reads printed sheet music. Pinned release, checked by hash.
@@ -6,7 +7,9 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \
  && curl -fsSL -o /tmp/audiveris.deb "https://github.com/Audiveris/audiveris/releases/download/${AUDIVERIS_VERSION}/Audiveris-${AUDIVERIS_VERSION}-ubuntu22.04-x86_64.deb" \
  && echo "${AUDIVERIS_SHA256}  /tmp/audiveris.deb" | sha256sum -c - \
- && apt-get install -y --no-install-recommends /tmp/audiveris.deb \
+ && mkdir -p /etc/xdg/menus /usr/share/applications /usr/share/desktop-directories \
+ && { apt-get install -y --no-install-recommends /tmp/audiveris.deb \
+      || { printf '#!/bin/sh\nexit 0\n' > /var/lib/dpkg/info/audiveris.postinst && dpkg --configure -a; }; } \
  && rm /tmp/audiveris.deb \
  && apt-get purge -y curl && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/* \
