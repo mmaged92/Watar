@@ -27,36 +27,36 @@ export function studio(){
  <svg class="gauge" viewBox="0 0 300 175" aria-hidden="true"><path class="arc" d="M30 150A120 120 0 0 1 270 150"/><path class="zone" d="${'M'+arc(-8,120).join(' ')+'A120 120 0 0 1 '+arc(8,120).join(' ')}"/><g class="ticks">${ticks}</g><text x="20" y="172">♭</text><text x="272" y="172">♯</text><g class="needle"><line x1="150" y1="150" x2="150" y2="40"/><circle cx="150" cy="150" r="11"/></g></svg>
  <div class="pnote" id="pnote">—</div>
  <div class="pcents" id="pcents">اضغط ابدأ ثم اعزف نغمة</div>
- <button class="pbig" data-x="mic">🎤 ابدأ التونر</button>
+ <button class="pbig" data-x="mic">تشغيل التونر</button>
 </div>
 <div class="pcard pmetro">
  <h3>المترونوم</h3>
  <div class="pbpm" dir="ltr"><button data-x="minus" aria-label="أبطأ">−</button><output id="pbpm">${p.bpm}</output><button data-x="plus" aria-label="أسرع">+</button></div>
  <small>نبضة في الدقيقة</small>
  <div class="prange" dir="ltr"><span>30</span><input type="range" min="30" max="220" value="${p.bpm}" id="ptempo" aria-label="السرعة"><span>220</span></div>
- <div class="pchips" id="pmeter">${meters.map(b=>'<button data-meter="'+b+'">'+b+'/4</button>').join('')}</div>
- <details><summary>خيارات الإيقاع</summary><div class="pchips" id="psub">${subs.map(([n,s,t])=>'<button data-sub="'+n+'" title="'+t+'">'+s+'</button>').join('')}</div>
+ 
+ <details><summary>الميزان والصوت</summary><div class="pchips" id="pmeter">${meters.map(b=>'<button data-meter="'+b+'">'+b+'/4</button>').join('')}</div><label class="pvol">الصوت<input type="range" min="0" max="100" value="${p.volume}" id="pvol"></label><div class="pchips" id="psub">${subs.map(([n,s,t])=>'<button data-sub="'+n+'" title="'+t+'">'+s+'</button>').join('')}</div>
  <label class="prhythm">الإيقاع<select id="prhythm"><option value="-1">نبض منتظم</option>${rhythms.map(([n,b,u],i)=>'<option value="'+i+'">'+n+' · '+b+'/'+u+'</option>').join('')}</select></label>
  </details><div class="pdots" id="pdots" dir="ltr"></div>
  <div class="prow"><button class="pbig" data-x="play">▶ ابدأ</button><button data-x="tap">انقر للسرعة</button></div>
- <label class="pvol">الصوت<input type="range" min="0" max="100" value="${p.volume}" id="pvol"></label>
+ 
 </div>
 <div class="pcard pscore">
- <h3>النوتة</h3>
+
  <div class="prow">
   <button data-a="train5" data-score="new">＋ نوتة جديدة</button>
   <button data-a="train5" data-score="edit">تعديل النوتة</button>
-  <label class="pbig pfile">📄 رفع نوتة<input type="file" id="pfile" accept="application/pdf,image/png,image/jpeg,.xml,.musicxml,.mxl,.mid,.midi"></label>
-  <label>الصفحات<input id="ppages" placeholder="الكل" maxlength="20" inputmode="numeric"></label>
-  <label>ربع التون<select id="phalf">${halfFlatOptions}</select></label>
+  <label class="pbig pfile">رفع نوتة<input type="file" id="pfile" accept="application/pdf,image/png,image/jpeg,.xml,.musicxml,.mxl,.mid,.midi"></label>
+  
  </div>
- <small>PDF أو صورة أو ميوزك إكس إم إل أو ميدي. تُحفظ النوتة وتظهر أيضاً في النوتة لتعديلها.</small>
+ 
  <p id="pscoreStatus" role="status"></p>
  <div class="staff" id="pstaff" dir="ltr"></div>
 <div class="noteSeek" dir="ltr"><input type="range" min="1" value="1" id="pseek" aria-label="موضع النغمة"><output for="pseek" id="pseekCount"></output></div>
  <strong id="pnow"></strong>
- <div class="prow"><button class="pbig" data-x="along">▶ اعزف مع النوتة</button><label class="integration"><input type="checkbox" id="ploop">تكرار</label><label class="integration"><input type="checkbox" id="pauto">سجّلني أثناء العزف</label><label>العدّ التمهيدي<select id="pcount"><option value="0">بدون</option><option value="1">مازورة</option><option value="2">مازورتان</option></select></label></div>
- <small id="psum"></small>
+ <div class="prow"><button class="pbig" data-x="along">▶ اعزف مع النوتة</button><label class="integration"><input type="checkbox" id="ploop">تكرار</label></div>
+ <small id="psum"></small><details><summary>خيارات الرفع والتمرين</summary><div class="prow"><label>الصفحات<input id="ppages" placeholder="الكل" maxlength="20" inputmode="numeric"></label>
+  <label>ربع التون<select id="phalf">${halfFlatOptions}</select></label><label class="integration"><input type="checkbox" id="pauto">سجّلني أثناء العزف</label><label>العدّ التمهيدي<select id="pcount"><option value="0">بدون</option><option value="1">مازورة</option><option value="2">مازورتان</option></select></label></div></details>
 </div>
 <details class="pcard prec"><summary>التسجيل</summary>
  <div class="prow"><button class="pbig" data-x="rec">● سجّل</button><b id="prectime" dir="ltr"></b></div>
@@ -88,7 +88,7 @@ function drawControls(){
  $('#prhythm').value=p.rhythm
  const n=r?r[1]:p.beats
  $('#pdots').innerHTML=Array.from({length:n},(_,i)=>'<i'+(i?'':' class="first"')+'></i>').join('')
- $('#ploop').checked=p.loop;$('#pauto').checked=p.autoRec;$('#pcount').value=p.count;$('#phalf').value=p.halfFlat
+ $('[data-x=along]').classList.toggle('willRecord',p.autoRec);$('#ploop').checked=p.loop;$('#pauto').checked=p.autoRec;$('#pcount').value=p.count;$('#phalf').value=p.halfFlat
 }
 function schedule(){
  if(next<ctx.currentTime)next=ctx.currentTime+.01
@@ -220,7 +220,7 @@ function drawScore(){
  const el=$('#pstaff')
  if(!score){el.innerHTML='';$('#pnow').textContent='لا توجد نوتة بعد. ارفع ملفاً أو اكتب نوتة في النوتة.';return}
  try{el.innerHTML=lineStaff(score.notes,score.beats)}catch{el.innerHTML='';$('#pnow').textContent='تعذّر رسم هذه النوتة.';return}
- $('#pnow').textContent=score.notes.filter(n=>n.p!==null).length+' نغمة بميزان '+score.beats+'/4. اضغط «اعزف مع النوتة».'
+ $('#pnow').textContent=score.notes.filter(n=>n.p!==null).length+' نغمة · '+score.beats+'/4'
 }
 function saveScore(s){
  const d=lab()

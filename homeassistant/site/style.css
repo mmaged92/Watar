@@ -248,3 +248,20 @@ meter,progress{accent-color:var(--green)}
 #historyList button{display:block}
 #fixPanel #remove{color:#bc553c}
 .scoreTop .omr{gap:6px}
+#practice .pscore{grid-row:1}
+#practice .pscore .prow{gap:6px 12px;justify-content:center}
+#practice .pscore summary,#practice .pmetro summary{font-size:14px;color:var(--muted);text-align:center}
+#practice .pscore details{margin-top:10px}
+#practice .willRecord:after{content:' ● تسجيل';color:inherit}
+#pscoreStatus:empty,#psum:empty{display:none}
+#practice .pscore #pnow{text-align:center;font-size:15px}
+#practice .pscore #pstaff:empty{display:none}
+#practice .pscore #pstaff{background:var(--bg);border-radius:10px;scrollbar-width:none}
+#practice .pscore #pseek{height:30px}
+#practice .pgrid{gap:12px}
+#practice .gauge{max-width:190px}
+#practice .pcard{padding:16px}
+#practice .pnote{font-size:32px}
+#practice .pbpm output{font-size:46px}
+#practice .pscore .prow button,#practice .pscore .pfile{padding:8px 12px}
+@media(max-width:520px){#practice .pscore .prow{gap:4px;font-size:14px}#practice .pscore .prow button,#practice .pscore .pfile{padding:8px 6px}}
