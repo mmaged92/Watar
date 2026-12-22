@@ -1,7 +1,7 @@
 name: "Watar | وتر"
-version: "1.0.2"
+version: "1.1.0"
 slug: watar
-description: "Arabic oud practice studio with metronome, tuner and interactive scores"
+description: "Arabic oud practice studio with metronome, tuner, interactive scores and sheet music reading"
 url: "https://github.com/mmaged92/Watar"
 image: "ghcr.io/mmaged92/watar-{arch}"
 arch:

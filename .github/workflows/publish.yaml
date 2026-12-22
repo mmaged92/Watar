@@ -33,6 +33,20 @@ jobs:
           docker logs watar-test
           docker stop watar-test
           test "$code" = 403
+      - name: Sheet recognition smoke test
+        run: |
+          mkdir -p /tmp/watar-data
+          echo '{"standalone":true}' > /tmp/watar-data/options.json
+          chmod 644 /tmp/watar-data/options.json
+          curl -fsSL -o /tmp/sample.pdf https://raw.githubusercontent.com/Audiveris/audiveris/5.11.0/data/examples/SchbAvMaSample.pdf
+          docker run --rm -d --name watar-omr -v /tmp/watar-data:/data:ro -p 127.0.0.1:18091:8091 watar-test
+          for n in {1..15}; do curl -s -o /dev/null http://127.0.0.1:18091/ && break; sleep 1; done
+          code=$(curl -s -o /tmp/out.bin -w '%{http_code}' --max-time 600 --data-binary @/tmp/sample.pdf -H 'Content-Type: application/pdf' http://127.0.0.1:18091/api/omr)
+          docker logs watar-omr | tail -40
+          docker stop watar-omr
+          echo "status $code, $(stat -c %s /tmp/out.bin) bytes"
+          test "$code" = 200
+          head -c 2 /tmp/out.bin | grep -q -e PK -e '<?'
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io

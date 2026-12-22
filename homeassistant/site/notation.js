@@ -42,35 +42,188 @@ export function musicXML(notes,beats,bpm){
  }
  return xml+(parts.length?'</measure>':'')+'</part></score-partwise>'
 }
+// Reads MusicXML from any editor or from sheet recognition. Takes the top line of the first part,
+// expands repeats and voltas, and rounds timing to sixteenths.
 export function readXML(text){
  const doc=new DOMParser().parseFromString(text,'application/xml')
- if(doc.querySelector('parsererror,backup,forward,chord,grace,unpitched,repeat,transpose')||doc.documentElement.localName!=='score-partwise'||doc.querySelectorAll('part').length!==1)throw Error('يلزم ملف غير مضغوط للحن واحد بلا تآلفات أو تكرارات.')
+ if(doc.querySelector('parsererror'))throw Error('تعذّرت قراءة ملف ميوزك إكس إم إل.')
+ if(doc.documentElement.localName==='score-timewise')throw Error('صيغة ميوزك إكس إم إل الزمنية غير مدعومة. صدّر الملف بالصيغة المعتادة.')
+ if(doc.documentElement.localName!=='score-partwise')throw Error('الملف ليس نوتة ميوزك إكس إم إل.')
+ const parts=doc.querySelectorAll('score-partwise > part')
+ if(!parts.length)throw Error('لا توجد أجزاء في الملف.')
+ const warn=new Set()
+ if(parts.length>1)warn.add('أُخذ الجزء الأول فقط من '+parts.length+' أجزاء.')
+ const kid=(el,name)=>[...el.children].find(c=>c.localName===name)
+ const num=(el,name)=>Number(el?.querySelector(name)?.textContent)
+ const first=[...parts[0].querySelectorAll('note')].find(n=>!kid(n,'grace')&&!kid(n,'cue')&&!kid(n,'rest'))
+ const voice=first?.querySelector('voice')?.textContent||'1'
+ let div=1,meter=null,bar=null
+ const measures=[]
+ for(const m of parts[0].querySelectorAll(':scope > measure')){
+  const att=kid(m,'attributes')
+  if(att){
+   if(kid(att,'divisions'))div=num(att,'divisions')||div
+   const time=kid(att,'time')
+   if(time&&kid(time,'beats')){
+    const b=String(kid(time,'beats').textContent).split('+').reduce((x,y)=>x+Number(y),0),t=num(time,'beat-type')
+    const q=b*4/t
+    if(meter&&meter!==q)warn.add('يتغيّر الميزان داخل القطعة. اعتُمد الميزان الأول لرسم المازورات.')
+    if(!meter){meter=q;if(!Number.isInteger(q))warn.add('الميزان '+b+'/'+t+' قُرّب إلى أقرب عدد من السوداوات.')}
+    bar=q
+   }
+  }
+  const info={events:[],forward:false,backward:0,ending:null,endingStop:false,implicit:m.getAttribute('implicit')==='yes',len:0}
+  let pos=0,max=0,last=null
+  for(const c of m.children){
+   const name=c.localName
+   if(name==='backup')pos-=num(c,'duration')||0
+   else if(name==='forward')pos+=num(c,'duration')||0
+   else if(name==='barline'){
+    const rep=kid(c,'repeat'),end=kid(c,'ending')
+    if(rep?.getAttribute('direction')==='forward')info.forward=true
+    if(rep?.getAttribute('direction')==='backward')info.backward=Number(rep.getAttribute('times'))||2
+    if(end){
+     const type=end.getAttribute('type')
+     if(type==='start')info.ending=String(end.getAttribute('number')||'1').split(/[ ,]+/).map(Number).filter(Boolean)
+     else info.endingStop=true
+    }
+   }
+   else if(name==='direction'||name==='sound'){
+    const snd=name==='sound'?c:kid(c,'sound')
+    if(snd&&(snd.getAttribute('dacapo')||snd.getAttribute('dalsegno')||snd.getAttribute('tocoda')))warn.add('لم تُنفَّذ علامات العودة للبداية أو الإشارة أو الكودا. تُعزف القطعة كما تظهر مع تكرار الأقواس فقط.')
+   }
+   else if(name==='note'){
+    if(kid(c,'grace')||kid(c,'cue'))continue
+    const dur=num(c,'duration')||0
+    const chord=!!kid(c,'chord')
+    const v=c.querySelector('voice')?.textContent||'1'
+    const start=chord&&last?last.start:pos
+    if(!chord)pos+=dur
+    max=Math.max(max,pos)
+    if(v!==voice){if(!chord)last={start};continue}
+    let p=null
+    const pitch=kid(c,'pitch')
+    if(!kid(c,'rest')&&pitch){
+     const i='CDEFGAB'.indexOf(pitch.querySelector('step')?.textContent)
+     if(i<0)continue
+     p=12*(1+num(pitch,'octave'))+natural[i]+Math.round(2*Number(pitch.querySelector('alter')?.textContent||0))/2
+    }else if(!kid(c,'rest'))continue
+    const tieStart=[...c.querySelectorAll('tie')].some(t=>t.getAttribute('type')==='start')
+    const tieStop=[...c.querySelectorAll('tie')].some(t=>t.getAttribute('type')==='stop')
+    if(chord&&last?.event){
+     if(p!==null&&(last.event.p===null||p>last.event.p)){last.event.p=p}
+     if(chord)warn.add('النغمات المتزامنة (التآلفات) اختُصرت إلى النغمة العليا.')
+     continue
+    }
+    const event={p,a:start/div*4,b:(start+dur)/div*4,tieStart,tieStop}
+    info.events.push(event)
+    last={start,event}
+   }
+  }
+  info.len=max/div*4
+  info.bar=(bar||4)*4
+  measures.push(info)
+ }
+ if(parts[0].querySelector('note > grace'))warn.add('أُهملت الزخارف السريعة (الأبوجياتورا).')
+ const voices=new Set([...parts[0].querySelectorAll('note voice')].map(v=>v.textContent))
+ if(voices.size>1)warn.add('أُخذ الصوت الأول فقط من '+voices.size+' أصوات.')
+ // Propagate volta numbers to every measure inside the bracket.
+ let open=null
+ for(const m of measures){
+  if(m.ending)open=m.ending
+  else if(open)m.ending=open
+  if(m.endingStop)open=null
+ }
+ // Expand repeats into the order of performance.
+ const order=[],jumps=new Map()
+ let i=0,start=0,pass=1,guard=0
+ while(i<measures.length&&guard++<5000){
+  const m=measures[i]
+  if(m.forward&&start!==i){start=i;pass=1}
+  if(m.ending&&!m.ending.includes(pass)){i++;continue}
+  order.push(m)
+  if(m.backward&&(jumps.get(i)||0)<m.backward-1){jumps.set(i,(jumps.get(i)||0)+1);pass++;i=start;continue}
+  if(m.backward){jumps.set(i,0);start=i+1;pass=1}
+  else if(m.endingStop){start=i+1;pass=1}
+  i++
+ }
+ if(measures.some(m=>m.backward))warn.add('فُكّت علامات التكرار والأقواس فأصبحت القطعة متسلسلة كما تُعزف.')
+ // Lay out the measures one after another, in sixteenths.
  const notes=[]
- let div=0,beats=0,tied=false
- for(const m of doc.querySelectorAll('part > measure')){
- const time=m.querySelector('time')
- if(time){
- const n=Number(time.querySelector('beats')?.textContent)
- if((beats&&beats!==n)||+time.querySelector('beat-type')?.textContent!==4||!Number.isInteger(n)||n<1||n>16)throw Error('يلزم ميزان ثابت بوحدة السوداء.')
- beats=n
+ let t=0,tied=false
+ const push=(p,a,b)=>{
+  const d=Math.round(b)-Math.round(a)
+  if(d<=0)return
+  if(p===null&&notes.at(-1)?.p===null)notes.at(-1).d+=d
+  else notes.push({p,d})
  }
- if(m.querySelector('divisions'))div=+m.querySelector('divisions').textContent
- for(const n of m.querySelectorAll(':scope > note')){
- const d=4*Number(n.querySelector('duration')?.textContent)/div
- if(!Number.isInteger(d)||d<1||d>64)throw Error('القيم الزمنية يجب أن تكون مضاعفات ذات السنّين.')
- let p=null
- if(!n.querySelector('rest')){
- const i='CDEFGAB'.indexOf(n.querySelector('step')?.textContent)
- p=12*(1+Number(n.querySelector('octave')?.textContent))+natural[i]+Number(n.querySelector('alter')?.textContent||0)
- if(!Number.isInteger(p*2)||p<36||p>84)throw Error('النغمة خارج المجال المدعوم.')
+ order.forEach((m,k)=>{
+  const len=Math.max(m.len,k===0||m.implicit?0:m.bar)
+  if(k===0&&len>0&&len<m.bar){push(null,0,m.bar-len);t+=m.bar-len}
+  let cursor=0
+  for(const e of m.events){
+   if(e.a>cursor+0.01)push(null,t+cursor,t+e.a)
+   if(tied&&e.tieStop&&e.p!==null&&notes.at(-1)?.p===e.p){
+    const d=Math.round(t+e.b)-Math.round(t+e.a)
+    if(d>0)notes.at(-1).d+=d
+   }else push(e.p,t+e.a,t+e.b)
+   tied=e.tieStart
+   cursor=Math.max(cursor,e.b)
+  }
+  if(cursor<len-0.01)push(null,t+cursor,t+len)
+  t+=len
+ })
+ while(notes.length&&notes.at(-1).p===null)notes.pop()
+ const sounding=notes.filter(n=>n.p!==null).map(n=>n.p)
+ if(!sounding.length)throw Error('لم يُعثر على نغمات في الملف.')
+ let shift=0
+ while(Math.min(...sounding)+shift<36)shift+=12
+ while(Math.max(...sounding)+shift>84&&Math.min(...sounding)+shift-12>=36)shift-=12
+ if(shift)warn.add('نُقلت القطعة '+(shift>0?'أوكتافاً للأعلى':'أوكتافاً للأسفل')+' لتناسب مجال العود.')
+ for(const n of notes)if(n.p!==null){n.p+=shift;while(n.p<36)n.p+=12;while(n.p>84)n.p-=12}
+ if(notes.length>1500){notes.length=1500;warn.add('اقتُصر على أول ١٥٠٠ نغمة.')}
+ const per=doc.querySelector('metronome per-minute')
+ const bpm=Number(doc.querySelector('sound[tempo]')?.getAttribute('tempo'))||Number(per?.textContent)||0
+ return {notes,beats:Math.min(16,Math.max(1,Math.round(meter||4))),bpm:Math.round(bpm),warnings:[...warn]}
+}
+// Opens a compressed MusicXML (.mxl) zip in the browser.
+export async function unzipMXL(bytes){
+ const u=new Uint8Array(bytes),view=new DataView(u.buffer,u.byteOffset,u.byteLength)
+ let eocd=-1
+ for(let i=u.length-22;i>=Math.max(0,u.length-65557);i--)if(view.getUint32(i,true)===0x06054b50){eocd=i;break}
+ if(eocd<0)throw Error('ملف إم إكس إل تالف.')
+ const count=view.getUint16(eocd+10,true)
+ let p=view.getUint32(eocd+16,true)
+ const files=new Map()
+ for(let k=0;k<count;k++){
+  if(view.getUint32(p,true)!==0x02014b50)break
+  const method=view.getUint16(p+10,true),size=view.getUint32(p+20,true),nameLen=view.getUint16(p+28,true),extra=view.getUint16(p+30,true),comment=view.getUint16(p+32,true),local=view.getUint32(p+42,true)
+  const name=new TextDecoder().decode(u.subarray(p+46,p+46+nameLen))
+  files.set(name,{method,size,local})
+  p+=46+nameLen+extra+comment
  }
- if(tied&&notes.at(-1)?.p===p&&n.querySelector('tie[type="stop"]'))notes.at(-1).d+=d
- else notes.push({p,d})
- tied=!!n.querySelector('tie[type="start"]')
+ const read=async name=>{
+  const f=files.get(name)
+  const start=f.local+30+view.getUint16(f.local+26,true)+view.getUint16(f.local+28,true)
+  const data=u.subarray(start,start+f.size)
+  if(f.method===0)return new TextDecoder().decode(data)
+  if(f.method!==8)throw Error('طريقة ضغط غير مدعومة.')
+  return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()
  }
+ let root=null
+ if(files.has('META-INF/container.xml')){
+  const c=new DOMParser().parseFromString(await read('META-INF/container.xml'),'application/xml')
+  root=c.querySelector('rootfile')?.getAttribute('full-path')
  }
- if(!notes.length||notes.length>1500)throw Error('اختر لحناً بين نغمة واحدة و١٥٠٠ نغمة.')
- return {notes,beats:beats||4,bpm:Number(doc.querySelector('sound[tempo]')?.getAttribute('tempo'))}
+ if(!root||!files.has(root))root=[...files.keys()].find(n=>/\.(xml|musicxml)$/i.test(n)&&!n.startsWith('META-INF'))
+ if(!root)throw Error('لا توجد نوتة داخل ملف إم إكس إل.')
+ return read(root)
+}
+// Accepts .musicxml/.xml text or .mxl bytes.
+export async function readAnyXML(buffer){
+ const u=new Uint8Array(buffer)
+ const text=u[0]===0x50&&u[1]===0x4b?await unzipMXL(u):new TextDecoder().decode(u)
+ return readXML(text)
 }
 
 export const glyph=(code,x,y)=>'<text x="'+x+'" y="'+y+'">&#x'+code+';</text>'

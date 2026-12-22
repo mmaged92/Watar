@@ -21,3 +21,11 @@ Choose a dedicated hostname you control. The following names are placeholders. D
 Practice history, preferences and scores are browser-local and tied to each origin. A new hostname or device starts separately. No data transfers automatically from a desktop preview. Home Assistant backups do not include browser data. Keep the old browser profile and export scores separately before changing origin. Save recordings before leaving the studio. Use a trusted device. Ingress iframe permissions may restrict microphone and camera. Use the standalone HTTPS page if necessary.
 
 Reference: [Home Assistant app configuration](https://contributors.home-assistant.io/apps/reference/configuration/).
+
+## Reading sheet music from PDF
+
+On the النوتة page, "رفع نوتة من PDF أو صورة" sends a PDF, PNG or JPG (up to 20 MB) to this app, which reads it with [Audiveris](https://github.com/Audiveris/audiveris) 5.11 and loads the result into the score editor. The file is processed inside the container and deleted afterwards. Expect a minute or more per page and up to about 1–2 GB of memory while it runs. Only one file is read at a time. The standalone port allows 30 files per hour.
+
+Recognition works best on clean, printed, single-staff scores. It takes the top line of the first part, expands repeats and first/second endings, and rounds rhythms to sixteenths. Quarter-tone accidentals (half-flat, half-sharp) are not recognised by Audiveris: check maqam notes such as E half-flat and fix them by tapping the note in the editor. Handwritten scores rarely work.
+
+Audiveris is licensed under the GNU AGPL 3.0; see licenses/AUDIVERIS-LICENSE.txt. It is included unmodified from its official release, and its source is at https://github.com/Audiveris/audiveris.

@@ -3,7 +3,7 @@ import {midiFile,readMidi} from './midi.js'
 import {label,hz} from './music.js'
 import {sound} from './beat.js'
 import {sheet} from './sheet.js'
-import {values,base,dotted,spelling,timeline,musicXML,readXML,glyph,line,mark} from './notation.js'
+import {values,base,dotted,spelling,timeline,musicXML,readXML,readAnyXML,glyph,line,mark} from './notation.js'
 const options=(arr,v)=>arr.map(([n,t])=>'<option value="'+n+'" '+(n===v?'selected':'')+'>'+t+'</option>').join('')
 const lengths=['مستديرة','بيضاء منقوطة','بيضاء','سوداء منقوطة','سوداء','ذات سن منقوطة','ذات سن','ذات سنّين']
 export function editor(el,data,save,bpm,tempo,inputFactory){
@@ -11,6 +11,8 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const score=data.staff??={notes:(data.score||[]).map(p=>({p,d:4})),beats:4,bpm:80}
  const pitches=Array.from({length:97},(_,i)=>[36+i/2,label(36+i/2)])
  el.insertAdjacentHTML('beforeend',`<div class="meter">${bpm}<label>الميزان<select id="beatsScore">${options(Array.from({length:16},(_,i)=>[i+1,(i+1)+'/4']),score.beats)}</select></label></div>
+ <div class="omr"><label class="primary">رفع نوتة من PDF أو صورة<input id="omr" type="file" accept="application/pdf,image/png,image/jpeg"></label><span>يقرأ المحرّك النغمات والميزان والتكرارات ويضعها في المدرّج لتراجعها.</span></div>
+ <p id="omrStatus" role="status"></p>
  <div id="scoreScroll" dir="ltr"><div id="staffLine"></div><div id="needle" hidden></div></div>
   <p id="scoreStatus" role="status"></p>
  <div id="listening" hidden>● الميكروفون يعمل · اضغط إيقاف لإنهاء الاستماع</div>
@@ -33,7 +35,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  <div class="meter"><label>التشغيل<select id="mode"><option>اللحن والنقر</option><option>اللحن فقط</option><option>النقر فقط</option></select></label><label class="integration"><input type="checkbox" id="loopNotes">تكرار</label></div>
   <div class="meter"><label>من النغمة<input id="startAt" type="number" min="1" value="1"></label><label>إلى النغمة<input id="endAt" type="number" min="1"></label><label>العدّ التمهيدي<select id="lead"><option value="0">بدون</option><option value="1">مازورة</option><option value="2">مازورتان</option></select></label></div>
  <div><button id="run" class="primary">عزف</button><button id="rangePlay">عزف المقطع</button><button id="fromNote">من المحددة</button><button id="halt">إيقاف</button></div>
- <details><summary>استيراد وتصدير النوتة</summary><label>ملف ميدي أو ميوزك إكس إم إل غير مضغوط<input id="xml" type="file" accept=".xml,.musicxml,.mid,.midi"></label><button id="export">تصدير ميوزك إكس إم إل</button><button id="midiOut">تصدير ميدي</button><small>لحن منفرد بميزان ثابت. يعتمد ميدي على مجال انحناء صوتي مقداره نصفا تون في كل اتجاه.</small><p id="result"></p></details>
+ <details><summary>استيراد وتصدير النوتة</summary><label>ملف ميدي أو ميوزك إكس إم إل (مضغوط أو غير مضغوط)<input id="xml" type="file" accept=".xml,.musicxml,.mxl,.mid,.midi"></label><button id="export">تصدير ميوزك إكس إم إل</button><button id="midiOut">تصدير ميدي</button><small>يُؤخذ الخط اللحني الأعلى من الجزء الأول وتُفكّ التكرارات. يعتمد ميدي على مجال انحناء صوتي مقداره نصفا تون في كل اتجاه.</small><p id="result"></p></details>
  <h2>متابعة النوتة المصوّرة</h2><label>فتح ملف نوتة محلي<input type="file" id="pdf" accept="application/pdf"></label><div id="sheet"></div>`)
  $('tempo').value=score.bpm
  let selected=score.notes.length-1,undo=[],parts,total,audio,interval,frame,closed=false
@@ -119,14 +121,39 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  link.href=URL.createObjectURL(new Blob([(midi?midiFile:musicXML)(score.notes,score.beats,tempo())],{type:midi?'audio/midi':'application/vnd.recordare.musicxml+xml'}))
  link.download=midi?'watar.mid':'watar.musicxml';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
  }
+ function load(imported){
+ const {warnings=[],...rest}=imported
+ snapshot();Object.assign(score,rest,{bpm:rest.bpm>=30&&rest.bpm<=200?rest.bpm:80});selected=0
+ commit()
+ return 'تم فتح اللحن: '+score.notes.filter(n=>n.p!==null).length+' نغمة بميزان '+score.beats+'/4. استخدم تراجع لاستعادة السابق. '+warnings.join(' ')
+ }
+ $('omr').onchange=async e=>{
+ const f=e.target.files[0],input=e.target,status=$('omrStatus');input.value=''
+ if(!f)return
+ if(f.size>20*1024*1024){status.textContent='حجم الملف أكبر من ٢٠ ميغابايت.';return}
+ const t0=Date.now(),show=()=>status.textContent='جارٍ قراءة النوتة من «'+f.name+'»… '+Math.round((Date.now()-t0)/1000)+' ثانية. قد تستغرق كل صفحة دقيقة أو أكثر.'
+ show();const tick=setInterval(show,1000);input.disabled=true
+ try{
+ const r=await fetch('api/omr',{method:'POST',body:f,headers:{'Content-Type':f.type||'application/octet-stream'}})
+ if(!r.ok){
+ let m='تعذّر التعرّف على النوتة.'
+ try{m=(await r.json()).error||m}catch{}
+ if(r.status===404||r.status===405)m='قراءة النوتة المصوّرة تعمل من إضافة وتر في هوم أسيستنت فقط.'
+ throw Error(m)
+ }
+ const imported=await readAnyXML(await r.arrayBuffer())
+ if(closed)return
+ status.textContent=load(imported)+' راجع النغمات واضبط ما يلزم بالضغط عليها في المدرّج.'
+ }catch(err){status.textContent=err.message==='Failed to fetch'?'انقطع الاتصال أثناء التحليل. حاول مجدداً.':err.message}
+ finally{clearInterval(tick);input.disabled=false}
+ }
  $('xml').onchange=async e=>{
  const f=e.target.files[0];if(!f)return
  try{
  if(f.size>3000000)throw Error('حجم الملف أكبر من ثلاثة ميغابايت.')
- const imported=/\.midi?$/i.test(f.name)?readMidi(new Uint8Array(await f.arrayBuffer())):readXML(await f.text())
+ const imported=/\.midi?$/i.test(f.name)?readMidi(new Uint8Array(await f.arrayBuffer())):await readAnyXML(await f.arrayBuffer())
  if(closed)return
- snapshot();Object.assign(score,imported,{bpm:imported.bpm>=30&&imported.bpm<=200?imported.bpm:80});selected=0;commit()
- $('result').textContent='تم فتح اللحن. استخدم تراجع لاستعادة السابق.'
+ $('result').textContent=load(imported)
  }catch(err){$('result').textContent=err.message}
  e.target.value=''
  }
