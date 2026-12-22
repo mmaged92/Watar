@@ -1,0 +1,252 @@
+import {coach} from './en-coach.js'
+import {defaults} from './defaults.js'
+import {lab,mountLab,closeLab,data as labData,chooseTool,names as tools} from './en-lab.js'
+import {studio,mount,showPractice} from './en-practice.js'
+import {date,total,plan,names,levels} from './en-model.js'
+                                   
+const exercises=[
+['Alternate picking','Choose an open string. Play slowly, alternating downstrokes and upstrokes. Repeat eight times with a relaxed wrist, then move to the next string.'],
+['Steady beats','Count aloud from one to four and clap each beat. Repeat with a stronger first beat, then replace each clap with a pick stroke.'],
+['A phrase in Rast','Sing C, D, E half-flat, F. Return gradually to C and listen for the resolution. This introduces Rast on C, just the first four notes.'],
+['Musical memory','Play a comfortable note and listen as it fades. Sing it from memory and compare it with the string. Repeat with another note.'],
+['From voice to string','Sing the first three notes of a familiar song. Find the first note on the oud and decide whether the next is higher or lower. Add the third and repeat without singing.'],
+['Reading rhythms','In 4/4, read ♩ ♩ 𝅗𝅥 from the left. Play on beats one and two, then let the third note ring through beat four.']]
+const lessons=[
+['Getting to know the strings','Play each open string without pressing with your left hand. Listen to the different pitches and move from lowest to highest.'],
+exercises[0],exercises[1],exercises[3],exercises[2],exercises[4],exercises[5],
+['Putting it together','Sing a short phrase from memory to a steady beat, then play it three times. Notice where the beat changes.']]
+const nav=['Home','My journey','Daily practice','Progress','Settings']
+const key='watar1',root=document.querySelector('#root') 
+const state=JSON.parse(localStorage.getItem(key)||'null')||{p:{name:'',minutes:30,goal:0,level:0},logs:{},done:[],dark:false}
+const p=state.p
+let page=9,currentTool=5,skill=0,lesson=0,running=false,last=0,day=date()
+const save=()=>{try{localStorage.setItem(key,JSON.stringify(state))}catch{alert('Could not save. Check available storage.')}}
+const esc=(v='')=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+const log=(d=day)    =>state.logs[d]||{}
+const targets=()=>plan(+p.minutes,+p.goal,log(date(-1)))
+const seconds=(i       )=>log()[i]?.s||0
+const fmt=(s       )=>Math.floor(s/60)+' min '+(s%60?s%60+' sec':'')
+const percent=(s       ,t       )=>Math.min(100,Math.floor(100*s/t))
+const bar=(n       )=>`<div class="track"><div style="width:${n}%"></div></div>`
+const btn=(a       ,t       ,c='')=>`<button type="button" class="${c}" data-a="${a}">${t}</button>`
+const heading=(t       )=>'<h1>'+t+'</h1>'
+const num=(i       )=>(i+1).toLocaleString('en-US',{minimumIntegerDigits:2})
+const ratings=['','Needs review','Fair','Confident']
+                                                                                         
+const routine           =state.routine??=exercises.map(([title,info],id)=>({id,title,info}))
+for(const x of routine){
+ if(!exercises[x.id])continue
+ for(const other of defaults){
+  if(x.title===other[x.id][0])x.title=exercises[x.id][0]
+  if(x.info===other[x.id][1])x.info=exercises[x.id][1]
+ }
+}
+const findItem=(id       )=>routine.find(x=>x.id===id) 
+const goal=(x         )=>x.minutes?60*x.minutes:targets()[x.id]
+let editing=-1
+function rows(){
+ return routine.map((x,j)=>{
+  const s=seconds(x.id),t=goal(x)
+  const details=[names[x.id],x.score?'♫ '+x.score.notes.length+' notes':'',x.bpm?x.bpm+' beats':'',s?fmt(s):''].filter(Boolean).join(' · ')
+  return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'→'}</i>`,'line')+(page===2?btn('editItem'+x.id,'Edit'):'')+'</div>'
+ }).join('')
+}
+function dailyPage(){
+ const x=findItem(editing)
+ if(editing<0)return heading('Daily practice')+btn('addItem','＋ Add exercise','primary')+btn('go4','Daily goal · '+p.minutes+' min')+rows()
+ const staff=JSON.parse(localStorage.getItem('watarLab')||'{}').staff
+ return heading(x?'Edit exercise':'New exercise')+`<form id="dailyForm">
+ <label>Exercise name<input name="title" required maxlength="80" pattern=".*\\S.*" value="${esc(x?.title)}"></label>
+ <label>Instructions (optional)<input name="info" maxlength="500" value="${esc(x?.info)}"></label>
+ <div class="fields"><label>Minutes<input name="duration" type="number" required min="1" max="240" value="${x?goal(x)/60:5}"></label>
+ <label>Metronome tempo<input name="bpm" type="number" required min="30" max="220" value="${x?.bpm||staff?.bpm||80}"></label></div>
+ <label>Score<select name="sheet">${x?.score?'<option value="keep">Keep attached score</option>':''}<option value="">No score</option>
+ ${staff?.notes?.length?'<option value="copy">Attach a copy of the current score · '+staff.notes.length+' notes</option>':''}</select></label>
+ <small>Write or upload music in “Score” then attach a copy here.</small>
+ <p><button class="primary">Save exercise</button>${btn('go2','Cancel')}${x?btn('removeItem'+x.id,'Delete exercise'):''}</p></form>`
+}
+const counts         =state.courseCounts??=[0,0]
+function course(){
+ if(!state.showOudline)return ''
+ const current=counts[0]<43?0:1
+ const steps=['2','3'].map((name,i)=>{
+ const max=i?47:43
+ return `<section class="course"><h2>Oudline · Step ${name}</h2>
+ <a href="https://oudline.me/portal/course/step-${i+2}/lessons" target="_blank" rel="noopener noreferrer">Open step ${name} on Oudline ↗</a>
+ <p>${counts[i]} of ${max} lessons · ${percent(counts[i],max)}%</p>${bar(percent(counts[i],max))}
+ ${page===7?`<label>Lessons completed in step ${name}<input type="number" name="step${i}" required min="0" max="${max}" value="${counts[i]}"></label>`:btn('go7','Update progress and see both steps →')}</section>`
+ })
+ return page===7?heading('My Oudline subscription')+'<p>Sign in and watch lessons on Oudline. Return to Watar to update your lesson count manually. Your count is saved in this browser only.</p><form>'+steps.join('')+'<button class="primary">Save progress</button></form>':steps[current]
+}
+function home(){
+ const n=percent(total(log()),p.minutes*60),next=routine.find(x=>seconds(x.id)<goal(x))?.id??-1
+ const today=new Intl.DateTimeFormat('en-US',{weekday:'long',day:'numeric',month:'long'}).format(new Date())
+ return `<article class="spread"><section class="intro"><small>Eastern Oud Academy · ${levels[p.level]}</small>
+ <h1>${p.name?'Welcome '+esc(p.name)+',<br>':''}Time for oud</h1>
+ ${btn(!p.ready?'go4':next<0?'go2':'play'+next,!p.ready?'Personalize your plan →':next<0?'Practice more →':n?'Resume practice →':'Start practice →','ink')}</section>
+ <section class="practice"><small>${today}</small><h2>Daily exercises <b>${fmt(total(log()))} of ${p.minutes} min</b></h2>${bar(n)}${rows()}</section>
+ <section class="foot">${btn('go1','My learning journey →')}<small>${state.done.length} of ${lessons.length} introductory lessons</small>${bar(percent(state.done.length,lessons.length))}${course()}</section></article>`
+}
+function options(k       ,label       ,values         ){
+return `<label>${label}<select name="${k}">${values.map((v,i)=>`<option value="${i}" ${+p[k]===i?'selected':''}>${v}</option>`).join('')}</select></label>`
+}
+function settings(){
+ const ability=['Not yet','A little','Confidently']
+ return heading('My plan')+`<form><label class="integration"><input type="checkbox" name="oudlineEnabled" ${state.showOudline?'checked':''}>Show the Oudline link in Watar</label>
+<small>Optional for subscribers. Sign in to Oudline and update your progress in Watar manually. Hiding the link keeps your progress.</small><h2>Practice profile</h2><div class="fields">${[['name','Name'],['experience','How long have you played?'],['style','Favorite music'],['tuning','Oud tuning']].map(([k,t])=>`<label>${t}<input name="${k}" maxlength="36" value="${esc(p[k])}"></label>`).join('')}
+ ${options('level','Level',levels)}${options('goal','Focus',names)}
+ <label>Daily minutes (6 to 240)<input type="number" name="minutes" required min="6" max="240" value="${p.minutes}"></label></div>
+ <h2>Self-assessment</h2><div class="fields">${options('read','I read music',ability)}${options('maq','I understand maqamat',ability)}${options('ear','I can distinguish notes',ability)}${options('play','I play by ear',ability)}</div>
+ <h2>Optional skills test</h2><p>Clap four steady beats and play them on an open string. Sing three notes and try to play them on the oud.</p>
+ ${options('test','How did it go?',['Skip test','Difficult','Partly successful','Easy'])}
+ <p id="suggest"></p><button class="primary">Save plan</button> ${btn('theme',state.dark?'Light mode':'Dark mode')}
+ </form><p>Your data stays in this browser.</p>`
+}
+function stats(){
+ const days=Object.keys(state.logs).sort().reverse()
+ let streak=0,start=total(log())?0:1
+ while(total(log(date(-start-streak))))streak++
+ return heading('Progress')+coach(state,labData,date,total)+`<h2>${fmt(days.reduce((a,d)=>a+total(log(d)),0))} of practice · ${streak} days in a row</h2>
+ <div class="cols"><section><h2>Last seven days</h2>${Array.from({length:7},(_,i)=>{const d=date(-i),s=total(log(d));return '<p>'+d+' · '+fmt(s)+'</p>'+bar(percent(s,p.minutes*60))}).join('')}
+ <p>Bars compare practice time with your current daily goal.</p>
+ <details><summary>All daily sessions</summary>${days.map(d=>'<p>'+d+' · '+fmt(total(log(d)))+'</p>').join('')}</details></section>
+ <aside><h2>Skills</h2>${names.map((v,i)=>{const r=days.map(d=>log(d)[i]?.r).find(Boolean);return '<p>'+v+' · '+fmt(days.reduce((a,d)=>a+(log(d)[i]?.s||0),0))+'<small>Last self-assessment: '+(ratings[r]||'No rating yet')+'</small></p>'}).join('')}</aside></div>`
+}
+function timer(){
+ const x=findItem(skill)
+ return btn('go2','→ Daily plan')+heading(esc(x.title))+'<p>'+esc(x.info)+'</p><div class="clock" dir="ltr"></div>'+bar(0)+
+ '<p>Daily goal: '+fmt(goal(x))+'</p>'+btn('toggle',running?'Pause':'Start timer','primary')+btn('go2','Save and return')+
+ '<h2>How did it go?</h2>'+ratings.slice(1).map((r,i)=>btn('rate'+(i+1),r,log()[skill]?.r===i+1?'active':'')).join('')+'<p id="note"></p>'
+}
+document.addEventListener('click',e=>{
+ if(!(e.target           ).closest('.more')) document.querySelector('.more')?.removeAttribute('open')
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape') document.querySelector('.more')?.removeAttribute('open')
+})
+function render(){const dock=root.querySelector('#practice');closeLab()
+ document.body.classList.toggle('dark',state.dark)
+ const views=[home,()=>heading('My learning journey')+course()+'<h2>Watar lessons</h2>'+bar(percent(state.done.length,lessons.length))+lessons.map(([v],i)=>btn('lesson'+i,`<em>${num(i)}</em><span>${v}</span>${state.done.includes(i)?'✓':'→'}`,'line')).join(''),
+ dailyPage,stats,settings,timer,
+ ()=>btn('go1','→ My journey')+heading(lessons[lesson][0])+'<p>'+lessons[lesson][1]+'</p>'+btn('complete',state.done.includes(lesson)?'Mark incomplete':'Mark complete','primary'),course,()=>'',lab]
+ const scorePage=page===9&&currentTool===5
+ const extra=tools.map((name,i)=>i===5?'':btn('train'+i,name)).join('')
+ root.innerHTML=`<header><div>${btn('train5','Watar','logo')}
+<nav aria-label=Navigation>${btn('train5','Score',scorePage?'active':'')}${btn('go8','Practice',page===8?'active':'')}
+${btn('go2','Daily practice',[2,5].includes(page)?'active':'')}
+<details class=more><summary class="${!scorePage&&![2,5,8].includes(page)?'active':''}">More</summary>
+<div class=menuPanel><strong>Tools</strong>${extra}<strong>My journey</strong>${nav.map((v,i)=>i===2?'':btn('go'+i,v)).join('')}</div></details>
+</nav><button type="button" class="language" data-a="language" lang="${document.dir==='rtl'?'en':'ar'}">${document.dir==='rtl'?'English':'العربية'}</button>${btn('theme',state.dark?'☀':'☾','moon')}</div></header>
+<main class="${scorePage?'scorePage':[1,2,4,5,6,7,8,9].includes(page)?'narrow':''}">${views[page]()}</main>`
+ document.querySelector('.moon') .setAttribute('aria-label','Switch theme')
+ const main=root.querySelector('main') 
+ if(dock)main.prepend(dock)
+ else {
+  main.insertAdjacentHTML('afterbegin',studio())
+  mount((seconds       )=>{const today=state.logs[date()]??={};const entry=today[1]??={s:0};entry.s+=seconds;save()})
+ }
+ showPractice(page,page===5?findItem(skill):null)
+ if(page===9)mountLab();if(page===5)paint()
+ if(page===4)suggest()
+}
+function suggest(){
+ const f=new FormData(document.querySelector('form') )
+ const sum=['read','maq','ear','play'].reduce((n,k)=>n+Number(f.get(k)),0)
+ const score=sum+Number(f.get('test'))
+ document.querySelector('#suggest') .textContent='Suggested starting level: '+levels[Math.floor(score/3)]+' · You can choose your level above.'
+}
+function paint(){
+ const s=seconds(skill)
+ document.querySelector('.clock') .textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')
+ document.querySelector             ('.track div') .style.width=percent(s,goal(findItem(skill)))+'%'
+}
+function tick(){
+ if(date()!==day){running=false;day=date();if(page!==4&&page!==8&&page!==9)render();return}
+ if(!running)return
+ const delta=Math.floor((Date.now()-last)/1000)
+ if(delta<1)return
+ last+=delta*1000
+ const today=state.logs[day]??={}
+ const entry=today[skill]??={s:0}
+ entry.s+=delta;save();paint()
+}
+setInterval(tick,250)
+window.addEventListener('pagehide',()=>{closeLab();tick();running=false;if(page===5)render()})
+root.addEventListener('change',()=>{if(page===4)suggest()})
+root.addEventListener('submit',e=>{
+ e.preventDefault()
+ if(page===2){
+  const f=new FormData(e.target                   ),old=findItem(editing)
+  const score=f.get('sheet')==='keep'?old?.score:f.get('sheet')==='copy'?JSON.parse(localStorage.getItem('watarLab')||'{}').staff:undefined
+  const item={id:editing,title:String(f.get('title')).trim(),info:String(f.get('info')),minutes:Number(f.get('duration')),bpm:Number(f.get('bpm')),score}
+  if(old)routine[routine.indexOf(old)]=item
+  else {routine.push(item);state.nextItem=editing+1}
+  save();editing=-1;render();scrollTo(0,0);return
+ }
+ if(page===7){
+ const data=new FormData(e.target                   )
+ counts[0]=Number(data.get('step0'));counts[1]=Number(data.get('step1'))
+ save();page=0;render();scrollTo(0,0);return
+ }
+ const profile=new FormData(e.target                   )
+ state.showOudline=profile.has('oudlineEnabled')
+ profile.delete('oudlineEnabled')
+ Object.assign(p,Object.fromEntries(profile),{ready:true})
+ save();page=0;render();scrollTo(0,0)
+})
+root.addEventListener('click',e=>{
+ const action=(e.target           ).closest('button')?.dataset
+ const a=action?.a
+ if(!a)return
+ if(a==='language'){
+  tick()
+  sessionStorage.setItem('watarView',JSON.stringify({page,skill,lesson,currentTool}))
+  localStorage.setItem('watarLanguage',document.dir==='rtl'?'en':'ar')
+  location.reload()
+  return
+ }
+ if(a==='theme'){state.dark=!state.dark;document.body.classList.toggle('dark',state.dark);save();document.querySelector('.moon') .textContent=state.dark?'☀':'☾';const b=document.querySelector('form [data-a=theme]');if(b)b.textContent=state.dark?'Light mode':'Dark mode';return}
+ tick()
+ if(a.startsWith('rate')){
+ if(!seconds(skill)){document.querySelector('#note') .textContent='Start the timer and practice first.';return}
+ log()[skill].r=Number(a.slice(-1));save();render();return}
+ if(a==='toggle'){running=!running;last=Date.now();render();return}
+ running=false
+ const i=Number(a.match(/\d+$/)?.[0])
+ if(a.startsWith('train')){currentTool=i;chooseTool(i);page=9}
+ if(a.startsWith('go')){page=i;editing=-1}
+ if(a==='addItem')editing=state.nextItem??exercises.length
+ if(a.startsWith('editItem'))editing=i
+ if(a.startsWith('removeItem')){
+  if(!confirm('Remove this exercise? Your practice time will be kept.'))return
+  routine.splice(routine.indexOf(findItem(i)),1);editing=-1;save()
+ }
+ if(a.startsWith('play')){skill=i;page=5}
+ if(a.startsWith('lesson')){lesson=i;page=6}
+ if(a==='complete'){state.done=state.done.includes(lesson)?state.done.filter((n       )=>n!==lesson):[...state.done,lesson];save();page=1}
+ render();scrollTo(0,0)
+ if(action?.score==='new')document.querySelector                   ('#newScore')?.click()
+ if(action?.score==='edit'){
+  const note=document.querySelector             ('#staffLine [data-idx="'+Number(action.index??0)+'"]')
+  if(note)note.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+  else document.querySelector                   ('#correct')?.click()
+ }
+})
+const resume=JSON.parse(sessionStorage.getItem('watarView')||'null')
+if(resume){
+ sessionStorage.removeItem('watarView')
+ ;({page,skill,lesson,currentTool}=resume)
+ if(page===5&&!findItem(skill))page=2
+ if(page===9)chooseTool(currentTool)
+}
+render()
+if(window.top===window.self && ['/', '/index.html'].includes(location.pathname) && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js')
+
+
+
+
+
+
+
+
+

@@ -1,4 +1,5 @@
 import {coach} from './coach.js'
+import {defaults} from './defaults.js'
 import {lab,mountLab,closeLab,data as labData,chooseTool,names as tools} from './lab.js'
 import {studio,mount,showPractice} from './practice.js'
 import {date,total,plan,names,levels} from './model.js'
@@ -33,6 +34,13 @@ const num=(i       )=>(i+1).toLocaleString('ar-EG',{minimumIntegerDigits:2})
 const ratings=['','أحتاج إلى مراجعة','مقبول','متقن في تقديري']
                                                                                          
 const routine           =state.routine??=exercises.map(([title,info],id)=>({id,title,info}))
+for(const x of routine){
+ if(!exercises[x.id])continue
+ for(const other of defaults){
+  if(x.title===other[x.id][0])x.title=exercises[x.id][0]
+  if(x.info===other[x.id][1])x.info=exercises[x.id][1]
+ }
+}
 const findItem=(id       )=>routine.find(x=>x.id===id) 
 const goal=(x         )=>x.minutes?60*x.minutes:targets()[x.id]
 let editing=-1
@@ -128,7 +136,7 @@ function render(){const dock=root.querySelector('#practice');closeLab()
 ${btn('go2','تدريب اليوم',[2,5].includes(page)?'active':'')}
 <details class=more><summary class="${!scorePage&&![2,5,8].includes(page)?'active':''}">المزيد</summary>
 <div class=menuPanel><strong>الأدوات</strong>${extra}<strong>رحلتي</strong>${nav.map((v,i)=>i===2?'':btn('go'+i,v)).join('')}</div></details>
-</nav>${btn('theme',state.dark?'☀':'☾','moon')}</div></header>
+</nav><button type="button" class="language" data-a="language" lang="${document.dir==='rtl'?'en':'ar'}">${document.dir==='rtl'?'English':'العربية'}</button>${btn('theme',state.dark?'☀':'☾','moon')}</div></header>
 <main class="${scorePage?'scorePage':[1,2,4,5,6,7,8,9].includes(page)?'narrow':''}">${views[page]()}</main>`
  document.querySelector('.moon') .setAttribute('aria-label','تبديل المظهر')
  const main=root.querySelector('main') 
@@ -190,6 +198,13 @@ root.addEventListener('click',e=>{
  const action=(e.target           ).closest('button')?.dataset
  const a=action?.a
  if(!a)return
+ if(a==='language'){
+  tick()
+  sessionStorage.setItem('watarView',JSON.stringify({page,skill,lesson,currentTool}))
+  localStorage.setItem('watarLanguage',document.dir==='rtl'?'en':'ar')
+  location.reload()
+  return
+ }
  if(a==='theme'){state.dark=!state.dark;document.body.classList.toggle('dark',state.dark);save();document.querySelector('.moon') .textContent=state.dark?'☀':'☾';const b=document.querySelector('form [data-a=theme]');if(b)b.textContent=state.dark?'الوضع الفاتح':'الوضع الداكن';return}
  tick()
  if(a.startsWith('rate')){
@@ -217,6 +232,13 @@ root.addEventListener('click',e=>{
   else document.querySelector                   ('#correct')?.click()
  }
 })
+const resume=JSON.parse(sessionStorage.getItem('watarView')||'null')
+if(resume){
+ sessionStorage.removeItem('watarView')
+ ;({page,skill,lesson,currentTool}=resume)
+ if(page===5&&!findItem(skill))page=2
+ if(page===9)chooseTool(currentTool)
+}
 render()
 if(window.top===window.self && ['/', '/index.html'].includes(location.pathname) && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js')
 

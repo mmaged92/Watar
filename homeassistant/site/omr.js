@@ -7,6 +7,20 @@ const arabicDigits=s=>s.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d))
 async function failure(r){
  let m='تعذّر التعرّف على النوتة.'
  try{m=(await r.json()).error||m}catch{}
+ if(document.documentElement.lang==='en'){
+  const errors={
+   400:'Enter page numbers such as 2 or 2-3.',
+   404:'This import expired or is unavailable. Upload again in the Watar Home Assistant app.',
+   405:'Image recognition requires the Watar Home Assistant app.',
+   413:'File exceeds 20 MB.',
+   415:'Choose a PDF, PNG or JPG file.',
+   422:'No score detected. Select a page with music or try a clearer image.',
+   429:'The server is busy or the hourly upload limit was reached. Try later.',
+   500:'The server could not process this score.',
+   501:'Score recognition is unavailable in this version.'
+  }
+  return Error(errors[r.status]||'Score recognition failed.')
+ }
  if(r.status===405||r.status===404&&!m.includes('صلاحية')||r.status===501&&!m.includes('غير متاح'))m='قراءة النوتة المصوّرة تعمل من إضافة وتر في هوم أسيستنت فقط.'
  return Error(m)
 }

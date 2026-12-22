@@ -1,0 +1,369 @@
+import {follower} from './en-follow.js'
+import {midiFile,readMidi} from './en-midi.js'
+import {label,hz} from './en-music.js'
+import {sound} from './en-beat.js'
+import {sheet} from './en-sheet.js'
+import {archiveScore,recognize,halfFlatOptions} from './en-omr.js'
+import {values,base,dotted,spelling,timeline,musicXML,readXML,readAnyXML,glyph,line,mark} from './en-notation.js'
+const options=(arr,v)=>arr.map(([n,t])=>'<option value="'+n+'" '+(n===v?'selected':'')+'>'+t+'</option>').join('')
+const lengths=['Whole','Dotted half','Half','Dotted quarter','Quarter','Dotted eighth','Eighth','Sixteenth']
+export function editor(el,data,save,bpm,tempo,inputFactory){
+ const $=s=>el.querySelector('#'+s)
+ const score=data.staff??={notes:(data.score||[]).map(p=>({p,d:4})),beats:4,bpm:80}
+ const pitches=Array.from({length:97},(_,i)=>[36+i/2,label(36+i/2)])
+ el.insertAdjacentHTML('beforeend',`<div class="scoreTop"><div class="meter">${bpm}<label>Meter<select id="beatsScore">${options(Array.from({length:16},(_,i)=>[i+1,(i+1)+'/4']),score.beats)}</select></label></div>
+ <div class="omr"><button id="newScore">＋ New score</button><label class="primary">Upload PDF or image<input id="omr" type="file" accept="application/pdf,image/png,image/jpeg"></label>
+ </div></div><details class="importOptions"><summary>Upload options</summary><div class="meter"><label>Pages<input id="omrPages" placeholder="All" inputmode="numeric" maxlength="20"></label>
+ <label>Quarter tones in key signature<select id="omrKey">${halfFlatOptions}</select></label></div>
+ <small>Review detected notes, meter and repeats on the staff. For crossed flats in Arabic scores, choose the maqam to apply half-flats automatically.</small></details>
+ <p id="omrStatus" role="status"></p>
+ <div id="scoreScroll" dir="ltr"><div id="staffLine"></div><div id="needle" hidden></div></div>
+<div class="noteSeek" dir="ltr"><input type="range" min="1" value="1" id="seek" aria-label="Note position"><output for="seek" id="seekCount"></output></div>
+  <p id="scoreStatus" role="status"></p>
+ <div id="fixPanel" hidden>
+ <div class="fixRow"><strong id="fixTitle"></strong><button id="cancelFix">Close</button></div>
+ <div class="fixRow"><button id="lower">Lower ¼</button>
+ <select id="fixPitch" aria-label="Correct pitch">${options([['r','Rest'],...pitches],60)}</select>
+ <button id="raise">Raise ¼</button></div>
+ <label>Duration<select id="duration"></select></label>
+ <div class="fixRow"><button id="previewFix">Listen</button><button id="applyFix" class="primary">Save correction</button><button id="undoFix">Undo</button></div>
+ <div class="fixRow"><button id="append">＋ Append</button><button id="beforeNote">Insert before</button><button id="afterNote">Insert after</button><button id="remove">Delete</button></div>
+ <small id="fixResult" role="status"></small>
+ </div>
+ <div id="listening" hidden>● Microphone on · Press Stop to finish listening</div>
+ <div id="evaluation"></div><details class="scoreOptions"><summary>Editing and playback</summary><details id="practiceScore"><summary>Play with me · Microphone tracking</summary>
+ <p>Select the first and last notes below. Play one note at a time with a short gap between repeated notes. Audio is not saved.</p>
+ <div class="meter"><label>Pitch tolerance in cents<select id="tolerance"><option>10</option><option selected>20</option><option>24</option></select></label>
+ <label>Latency correction in milliseconds<input type="number" min="-500" max="500" id="latency" value="${data.delayMs||0}"></label></div>
+  <button id="calibrate">Calibrate audio latency</button>
+ <small>The device plays six short tones and listens through the microphone. Place the microphone near the speaker in a quiet room. Stable measurements save automatically. Enter zero to disable correction.</small>
+ <button id="waitPitch" class="primary">Wait for the right note</button>
+ <small>Skips rests and waits for the correct pitch. Counts first-try hits.</small>
+ <button id="testPitch" class="primary">Grade my playing with the click</button>
+ <small>Use headphones. One pass after at least one bar of count-in. The cursor continues through mistakes. Positive latency is subtracted from measured time. Results are approximate and fast notes may be missed.</small>
+ <p>Green means correct, gold means close or corrected, red means different and gray means uncertain.</p>
+ </details>
+
+ <details><summary>Previous scores</summary><div id="historyList"></div></details>
+ <details><summary>Section and looping</summary>
+ <div class="meter"><label>Playback<select id="mode"><option>Melody and click</option><option>Melody only</option><option>Click only</option></select></label><label class="integration"><input type="checkbox" id="loopNotes">Loop</label></div>
+  <div class="meter"><label>First note<input id="startAt" type="number" min="1" value="1"></label><label>Last note<input id="endAt" type="number" min="1"></label><label>Count-in<select id="lead"><option value="0">None</option><option value="1">1 bar</option><option value="2">2 bars</option></select></label></div>
+ <div class="scoreActions"><button id="run" class="primary">Play</button><button id="rangePlay">Play section</button><button id="fromNote">From selection</button><button id="halt">Stop</button></div></details>
+ <details><summary>Import and export</summary><label>MIDI or MusicXML file (compressed or uncompressed)<input id="xml" type="file" accept=".xml,.musicxml,.mxl,.mid,.midi"></label><button id="export">Export MusicXML</button><button id="midiOut">Export MIDI</button><small>The top melody of the first part is used and repeats are expanded. MIDI uses a pitch bend range of two semitones each way.</small><p id="result"></p></details>
+ <details><summary>View PDF only</summary><label>Open local sheet music<input type="file" id="pdf" accept="application/pdf"></label><div id="sheet"></div></details></details>`)
+ $('tempo').value=score.bpm
+ let seekStart=0,selected=score.notes.length?0:-1,undo=[],parts,total,audio,interval,frame,closed=false
+ const actions=$('run').parentElement
+ actions.before($('rangePlay'),$('fromNote'))
+ $('seek').parentElement.after(actions)
+ actions.append($('testPitch'))
+ actions.insertAdjacentHTML('beforeend','<button id="correct">Correct note</button>')
+ $('testPitch').textContent='Play with me'
+ $('testPitch').className='withMic'
+ $('run').textContent='Play'
+ $('evaluation').after($('listening'))
+ $('practiceScore').querySelector('summary').textContent='Microphone and grading settings'
+ const mic=follower(el,data,save,score,(x,i)=>{scroll(x);if(i!=null)position(i)},()=>parts,stop,inputFactory)
+ const pdf=sheet(el,tempo,stop)
+ function stop(){
+ mic.end()
+ clearInterval(interval);cancelAnimationFrame(frame);audio?.close();audio=null
+ $('needle').hidden=true
+ $('run').textContent=seekStart?'Play from here':'Play';if(parts)select(selected,false)
+ }
+ function scroll(x){
+ const pane=$('scoreScroll')
+ if(x<pane.scrollLeft+22||x>pane.scrollLeft+pane.clientWidth-40)pane.scrollLeft=Math.max(0,x-85)
+ }
+ function draw(){
+ mic.reset()
+ ;({parts,total}=timeline(score.notes,score.beats))
+ const beats=score.beats
+ let width=100,svg=glyph('E050',6,102)
+ const alterations=new Map()
+ let previous=null
+ for(const part of parts){
+ if(!part.t||part.t%(4*beats)===0){alterations.clear()
+ if(part.t)svg+=line(width-18,72,width-18,112)
+ width+=10
+ }
+ const tone=part.p===null?null:spelling(part.p)
+ const natural=tone&&tone.alter===0&&alterations.get(tone.line)
+ if(tone)alterations.set(tone.line,tone.alter)
+ if(previous&&(previous.p%1||part.p%1))width+=12
+ part.x=width
+ if(tone&&!part.begin){
+ const y=122-tone.line*5+(tone.line<6?7:-7)
+ const left=previous.x+6,right=width-7
+ svg+='<path d="M'+left+' '+y+'Q'+((left+right)/2)+' '+(y+(tone.line<6?13:-13))+' '+right+' '+y+'" fill="none" stroke="currentColor" stroke-width="1.4"/>'
+ }
+ previous=part
+ const caption=part.p===null?'Rest':label(part.p)
+ svg+='<g data-idx="'+part.index+'" tabindex="0" role="button" aria-label="'+caption+'"><rect x="'+(width-24)+'" y="8" width="49" height="222" rx="4"/>'+mark(part,width,natural)+'<text class="caption" text-anchor="middle" x="'+width+'" y="248">'+caption+'</text></g>'
+ width+=(caption.length>8?84:55)+part.d*2
+ }
+ const size=Math.max(width,300)
+ const lines=Array.from({length:5},(_,i)=>line(0,72+i*10,size,72+i*10)).join('')
+ $('staffLine').innerHTML='<svg width="'+size+'" height="265" xmlns="http://www.w3.org/2000/svg">'+lines+svg+'<text class="sig" x="54" y="89">'+beats+'</text><text class="sig" x="54" y="110">4</text></svg>'
+ seekStart=0;$('run').textContent='Play'
+ $('seek').max=Math.max(1,score.notes.length)
+ $('seek').parentElement.hidden=!score.notes.length
+ select(selected,false)
+ $('undoFix').disabled=!undo.length
+ $('correct').textContent=parts.length?'Edit score':'Add note'
+ if(!$('fixPanel').hidden)showFix()
+ $('endAt').value=score.notes.length||1; $('startAt').value=1; $('startAt').max=$('endAt').max=score.notes.length||1
+ for(const id of ['waitPitch','testPitch','rangePlay','remove','fromNote','export','midiOut','run'])$(id).disabled=!parts.length
+ }
+ function position(i){
+  if(i<0)return
+  $('seek').value=i+1
+  $('seekCount').textContent=(i+1)+' / '+score.notes.length
+ }
+ $('seek').oninput=()=>{
+  const i=Number($('seek').value)-1
+  stop();pdf.stop();seekStart=i;select(i)
+  scroll(parts.find(part=>part.index===i).x)
+  if(!$('fixPanel').hidden)showFix()
+  $('run').textContent='Play from here'
+ }
+ function select(i,load=true){
+ position(i)
+ selected=i
+ el.querySelectorAll('[data-idx]').forEach(g=>g.classList.toggle('chosen',+g.dataset.idx===i))
+ const n=score.notes[i]
+ $('scoreStatus').textContent=n?'Selected '+(i+1)+' of '+score.notes.length+' · '+total/4+' beats in score':'Add your first note or open a saved score.'
+ }
+ function snapshot(){
+ pdf.stop();stop()
+ undo.push({score:structuredClone(score),selected});if(undo.length>24)undo.shift()
+ }
+ function commit(){
+ $('beatsScore').value=score.beats;$('tempo').value=score.bpm;save();draw()
+ const part=parts.find(p=>p.index===selected)
+ if(part)scroll(part.x)
+ }
+ const draftPitch=()=>$('fixPitch').value==='r'?null:Number($('fixPitch').value)
+ function updateFix(){
+  const value=draftPitch()
+  $('lower').disabled=value===null||value<=36
+  $('raise').disabled=value===null||value>=84
+  $('previewFix').disabled=value===null
+  const n=score.notes[selected]
+  $('applyFix').disabled=!n||(value===n.p&&+$('duration').value===n.d)
+  $('fixResult').textContent=''
+ }
+ function showFix(){
+  const n=score.notes[selected]
+  $('fixPanel').hidden=false
+  $('fixTitle').textContent=!n?'Add first note':'Note '+(selected+1)+' · '+(n.p===null?'Rest':label(n.p))
+  $('fixPitch').value=n?(n.p??'r'):60
+  const d=n?.d??4
+  const list=values.map((v,i)=>[v,lengths[i]+' · '+v+'/16'])
+  if(!values.includes(d))list.unshift([d,'Original duration · '+d+'/16'])
+  $('duration').innerHTML=options(list,d)
+  for(const id of ['beforeNote','afterNote','remove','applyFix'])$(id).hidden=!n
+  $('append').className=n?'':'primary'
+  updateFix()
+ }
+ $('correct').onclick=()=>{stop();pdf.stop();showFix()}
+ $('cancelFix').onclick=()=>{$('fixPanel').hidden=true;stop()}
+ $('duration').onchange=$('fixPitch').onchange=updateFix
+ for(const [id,delta] of [['lower',-.5],['raise',.5]])$(id).onclick=()=>{
+  $('fixPitch').value=draftPitch()+delta
+  updateFix()
+ }
+ $('previewFix').onclick=async()=>{
+  const pitch=draftPitch()
+  if(pitch===null)return
+  stop();pdf.stop()
+  const ctx=audio=new AudioContext()
+  await ctx.resume()
+  if(ctx!==audio)return
+  const o=ctx.createOscillator(),gain=ctx.createGain(),t=ctx.currentTime
+  o.type='triangle';o.frequency.value=hz(pitch,data.a)
+  gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.2,t+.01)
+  gain.gain.exponentialRampToValueAtTime(.0001,t+.95)
+  o.connect(gain).connect(ctx.destination)
+  o.onended=()=>{if(audio===ctx){audio=null;ctx.close()}}
+  o.start(t);o.stop(t+1)
+ }
+ $('applyFix').onclick=()=>{
+  const pitch=draftPitch()
+  snapshot()
+  score.notes[selected]={...score.notes[selected],p:pitch,d:+$('duration').value}
+  commit();select(selected)
+  $('fixResult').textContent='Correction saved. Select another note or close the panel.'
+ }
+
+ $('staffLine').onclick=e=>{const g=e.target.closest('[data-idx]');if(g){stop();pdf.stop();seekStart=0;select(+g.dataset.idx);scroll(parts.find(x=>x.index===selected).x);showFix()}}
+ $('staffLine').onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();$('staffLine').onclick(e)}}
+ $('beatsScore').onchange=()=>{snapshot();score.beats=+$('beatsScore').value;commit()}
+ $('tempo').onchange=()=>{stop();pdf.stop();score.bpm=tempo();$('tempo').value=score.bpm;save()}
+ for(const id of ['append','beforeNote','afterNote','remove'])$(id).onclick=()=>{
+  const note={p:draftPitch(),d:+$('duration').value}
+  snapshot()
+  if(id==='remove'){
+   score.notes.splice(selected,1)
+   selected=Math.min(selected,score.notes.length-1)
+  }else{
+   selected=id==='append'?score.notes.length:selected+Number(id==='afterNote')
+   score.notes.splice(selected,0,note)
+  }
+  commit()
+ }
+ $('undoFix').onclick=()=>{stop();pdf.stop();const prior=undo.pop();Object.assign(score,prior.score);selected=prior.selected;commit();if(selected>=0)select(selected)}
+ for(const midi of [true,false]) $(midi?"midiOut":"export").onclick=()=>{
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([(midi?midiFile:musicXML)(score.notes,score.beats,tempo())],{type:midi?'audio/midi':'application/vnd.recordare.musicxml+xml'}))
+ link.download=midi?'watar.mid':'watar.musicxml';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+ }
+ function historyList(){
+  const items=JSON.parse(localStorage.getItem('watar-arrangements')||'[]')
+  const list=$('historyList')
+  list.textContent=items.length?'':'No previous versions on this device.'
+  for(const item of items){
+   const button=document.createElement('button')
+   button.textContent=new Date(item.date).toLocaleString('ar')+' · '+item.score.notes.length+' notes · '+item.score.beats+'/4'
+   button.onclick=()=>{
+    try{load(structuredClone(item.score));list.closest('details').open=false;$('omrStatus').textContent='Previous version opened.'}
+    catch(err){$('omrStatus').textContent=err.message}
+   }
+   list.append(button)
+  }
+ }
+ historyList()
+ $('newScore').onclick=()=>{
+  try{archiveScore(score)}catch(err){$('omrStatus').textContent=err.message;return}
+  snapshot()
+  score.notes=[];selected=-1
+  $('omrStatus').textContent=''
+  $('result').textContent=''
+  commit();historyList();showFix()
+ }
+ function load(imported){
+ archiveScore(score);historyList()
+ const {warnings=[],...rest}=imported
+ snapshot();Object.assign(score,rest,{bpm:rest.bpm>=30&&rest.bpm<=200?rest.bpm:80});selected=0
+ commit()
+ return 'Melody opened: '+score.notes.filter(n=>n.p!==null).length+' notes in '+score.beats+'/4. Use Undo to restore the previous version. '+warnings.join(' ')
+ }
+ $('omr').onchange=async e=>{
+ const f=e.target.files[0],input=e.target,status=$('omrStatus');input.value=''
+ if(!f)return
+ input.disabled=true;status.textContent='Uploading “'+f.name+'”…'
+ try{
+  const s=await recognize(f,{pages:$('omrPages').value,halfFlat:$('omrKey').value,cancelled:()=>closed,
+   onStep:(sec,step)=>status.textContent='Reading score'+(step&&step!=='all'?' · Page '+step:'')+'… '+sec+' seconds. Each page may take a minute or more.'})
+  if(!s||closed)return
+  status.textContent=(s.page?'Read page '+s.page+'. ':'')+load(s)+' Select notes on the staff to review and correct them.'
+ }catch(err){status.textContent=err.message}
+ finally{input.disabled=false}
+ }
+ $('xml').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ try{
+ if(f.size>3000000)throw Error('File exceeds 3 MB.')
+ const imported=/\.midi?$/i.test(f.name)?readMidi(new Uint8Array(await f.arrayBuffer())):await readAnyXML(await f.arrayBuffer())
+ if(closed)return
+ $('result').textContent=load(imported)
+ }catch(err){$('result').textContent=err.message}
+ e.target.value=''
+ }
+  async function run(index,endIndex=score.notes.length,practice=null){
+ $('fixPanel').hidden=true
+ if(!Number.isInteger(index)||!Number.isInteger(endIndex)||index<0||endIndex>score.notes.length||index>=endIndex){
+ $('scoreStatus').textContent='Choose a valid section with the end at or after the start.'
+ return
+ }
+ pdf.stop();stop()
+ mic.reset()
+ const ctx=audio=new AudioContext()
+ await ctx.resume();if(audio!==ctx)return
+ const timed=practice==='test'
+ const review=practice?await mic.open(ctx,index,endIndex,15/tempo(),timed):null
+ if(audio!==ctx||practice==='wait'||(timed&&!review))return
+ const origin=parts.find(p=>p.index===index).t
+  const endTick=parts.find(p=>p.index===endIndex)?.t??total
+ const unit=15/tempo(),span=endTick-origin,lead=Math.max(timed?1:0,+$('lead').value)*score.beats,start=ctx.currentTime+.08+lead*4*unit
+ review?.start(start)
+ const repeat=()=>!timed&&$('loopNotes').checked
+ const mode=timed?2:$('mode').selectedIndex
+ let cursor=-lead*4,pos=0
+ $('run').textContent='Replay'
+ $('needle').hidden=false
+ const events=new Map(parts.filter(p=>p.begin).map(p=>[p.t,p.index]))
+ function pump(){
+ while(start+cursor*unit<ctx.currentTime+.14){
+ if(cursor>=span&&!repeat())break
+ if(cursor<0){
+ const t=start+cursor*unit
+ if(t>=ctx.currentTime)sound(ctx,ctx.destination,t,cursor%(score.beats*4)?'n':'a',0)
+ cursor+=4;continue
+ }
+ const tick=origin+cursor%span,time=start+cursor*unit
+ cursor++
+ if(time<ctx.currentTime)continue
+ if(mode!==1&&tick%4===0)sound(ctx,ctx.destination,time,tick%(score.beats*4)?'n':'a',0)
+ const n=score.notes[events.get(tick)]
+ if(mode===2||!n||n.p===null)continue
+ const o=ctx.createOscillator(),g=ctx.createGain()
+ o.frequency.value=hz(n.p,data.a);o.type='triangle'
+ g.gain.setValueAtTime(.0001,time);g.gain.linearRampToValueAtTime(.22,time+.008)
+ g.gain.exponentialRampToValueAtTime(.09,time+n.d*unit*.88)
+ g.gain.linearRampToValueAtTime(0,time+n.d*unit)
+ o.connect(g).connect(ctx.destination);o.start(time);o.stop(time+n.d*unit)
+ }
+ }
+ function move(){
+ if(ctx.currentTime<start){
+ $('needle').hidden=true
+ $('scoreStatus').textContent=lead?'Get ready · '+Math.min(lead,Math.ceil((start-ctx.currentTime)/(4*unit))):'Get ready'
+ frame=requestAnimationFrame(move);return
+ }
+ if($('needle').hidden){$('needle').hidden=false;select(selected,false)}
+ const now=(ctx.currentTime-start)/unit
+  if(now>=span&&!repeat()){
+ if(!review){stop();return}
+ if((now-span)*unit>=review.extra){review.finish();return}
+ frame=requestAnimationFrame(move);return
+ }
+ const tick=origin+now%span
+ if(parts[pos].t>tick)pos=0
+ while(pos+1<parts.length&&parts[pos+1].t<=tick)pos++
+ const p=parts[pos],x=p.x+((parts[pos+1]?.x??p.x+26)-p.x)*(tick-p.t)/p.d
+ if(selected!==p.index)select(p.index,false)
+ $('needle').style.left=x+'px';scroll(x)
+ frame=requestAnimationFrame(move)
+ }
+ pump();interval=setInterval(pump,25);move()
+ }
+ $('run').onclick=()=>run(seekStart);$('fromNote').onclick=()=>run(selected);$('halt').onclick=stop
+ $('rangePlay').onclick=()=>run(+$('startAt').value-1,+$('endAt').value)
+ $('calibrate').onclick=async()=>{
+ pdf.stop();stop()
+ const ctx=audio=new AudioContext()
+ await ctx.resume()
+ if(ctx!==audio)return
+ $('scoreScroll').scrollIntoView({block:'start'})
+ await mic.open(ctx,0,0,0,'calibrate')
+ }
+ for(const [id,mode] of [['waitPitch','wait'],['testPitch','test']]){
+ $(id).onclick=()=>{
+ $('scoreScroll').scrollIntoView({block:'start'})
+ run(seekStart||+$('startAt').value-1,+$('endAt').value,mode)
+ }
+ }
+ draw();if(selected>=0)select(selected)
+ return {close(){closed=true;stop();pdf.close()}}
+}
+
+
+
+
+
+
+
+
+
+
