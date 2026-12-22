@@ -3,6 +3,7 @@ import {midiFile,readMidi} from './midi.js'
 import {label,hz} from './music.js'
 import {sound} from './beat.js'
 import {sheet} from './sheet.js'
+import {recognize,halfFlatOptions} from './omr.js'
 import {values,base,dotted,spelling,timeline,musicXML,readXML,readAnyXML,glyph,line,mark} from './notation.js'
 const options=(arr,v)=>arr.map(([n,t])=>'<option value="'+n+'" '+(n===v?'selected':'')+'>'+t+'</option>').join('')
 const lengths=['مستديرة','بيضاء منقوطة','بيضاء','سوداء منقوطة','سوداء','ذات سن منقوطة','ذات سن','ذات سنّين']
@@ -13,7 +14,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  el.insertAdjacentHTML('beforeend',`<div class="meter">${bpm}<label>الميزان<select id="beatsScore">${options(Array.from({length:16},(_,i)=>[i+1,(i+1)+'/4']),score.beats)}</select></label></div>
  <div class="omr"><label class="primary">رفع نوتة من PDF أو صورة<input id="omr" type="file" accept="application/pdf,image/png,image/jpeg"></label>
  <label>الصفحات<input id="omrPages" placeholder="الكل" inputmode="numeric" maxlength="20"></label>
- <label>ربع التون في دليل المقام<select id="omrKey"><option value="">بلا تحويل</option><option value="EB">مي وسي نصف بيمول (راست، سيكاه)</option><option value="E">مي نصف بيمول (بياتي، صبا)</option><option value="B">سي نصف بيمول</option></select></label></div>
+ <label>ربع التون في دليل المقام<select id="omrKey">${halfFlatOptions}</select></label></div>
  <small>يقرأ المحرّك النغمات والميزان والتكرارات ويضعها في المدرّج لتراجعها. في النوتة العربية يظهر نصف البيمول كبيمول مشطوب، فاختر المقام ليُصحَّح تلقائياً.</small>
  <p id="omrStatus" role="status"></p>
  <div id="scoreScroll" dir="ltr"><div id="staffLine"></div><div id="needle" hidden></div></div>
@@ -133,33 +134,14 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  $('omr').onchange=async e=>{
  const f=e.target.files[0],input=e.target,status=$('omrStatus');input.value=''
  if(!f)return
- if(f.size>20*1024*1024){status.textContent='حجم الملف أكبر من ٢٠ ميغابايت.';return}
- const sheets=$('omrPages').value.trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s*[،,]\s*/g,' ')
- const opts={halfFlat:$('omrKey').value}
- const t0=Date.now()
- let step=''
- const show=()=>status.textContent='جارٍ قراءة النوتة من «'+f.name+'»'+(step&&step!=='all'?' · الصفحة '+step:'')+'… '+Math.round((Date.now()-t0)/1000)+' ثانية. قد تستغرق كل صفحة دقيقة أو أكثر.'
- show();const tick=setInterval(show,1000);input.disabled=true
- const fail=async r=>{let m='تعذّر التعرّف على النوتة.';try{m=(await r.json()).error||m}catch{}if(r.status===404&&!m.includes('صلاحية')||r.status===405||r.status===501&&!m.includes('غير متاح'))m='قراءة النوتة المصوّرة تعمل من إضافة وتر في هوم أسيستنت فقط.';return Error(m)}
+ input.disabled=true;status.textContent='جارٍ رفع «'+f.name+'»…'
  try{
- const r=await fetch('api/omr'+(sheets?'?sheets='+encodeURIComponent(sheets):''),{method:'POST',body:f,headers:{'Content-Type':f.type||'application/octet-stream'}})
- if(r.status!==202)throw await fail(r)
- const {job}=await r.json()
- let res
- for(;;){
- await new Promise(ok=>setTimeout(ok,3000))
- if(closed)return
- res=await fetch('api/omr/'+job,{cache:'no-store'})
- if(res.status!==202)break
- try{step=(await res.json()).step||''}catch{}
- }
- if(!res.ok)throw await fail(res)
- const page=res.headers.get('X-Watar-Pages')
- const imported=await readAnyXML(await res.arrayBuffer(),opts)
- if(closed)return
- status.textContent=(page&&page!=='all'?'قُرئت الصفحة '+page+'. ':'')+load(imported)+' راجع النغمات واضبط ما يلزم بالضغط عليها في المدرّج.'
- }catch(err){status.textContent=err.message==='Failed to fetch'?'انقطع الاتصال. أعد تحميل الصفحة ثم حاول مجدداً.':err.message}
- finally{clearInterval(tick);input.disabled=false}
+  const s=await recognize(f,{pages:$('omrPages').value,halfFlat:$('omrKey').value,cancelled:()=>closed,
+   onStep:(sec,step)=>status.textContent='جارٍ قراءة النوتة'+(step&&step!=='all'?' · الصفحة '+step:'')+'… '+sec+' ثانية. قد تستغرق كل صفحة دقيقة أو أكثر.'})
+  if(!s||closed)return
+  status.textContent=(s.page?'قُرئت الصفحة '+s.page+'. ':'')+load(s)+' راجع النغمات واضبط ما يلزم بالضغط عليها في المدرّج.'
+ }catch(err){status.textContent=err.message}
+ finally{input.disabled=false}
  }
  $('xml').onchange=async e=>{
  const f=e.target.files[0];if(!f)return

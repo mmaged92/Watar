@@ -1,6 +1,6 @@
 import {coach} from './coach.js'
 import {lab,mountLab,closeLab,data as labData,chooseTool} from './lab.js'
-import {studio,mount,stopBeat} from './studio.js'
+import {studio,mount,closePractice} from './practice.js'
 import {date,total,plan,names,levels} from './model.js'
                                    
 const exercises=[
@@ -86,7 +86,7 @@ function timer(){
  '<p>الهدف اليومي: '+fmt(targets()[skill])+'</p>'+btn('toggle',running?'إيقاف مؤقت':'ابدأ المؤقت','primary')+btn('go2','حفظ وعودة')+
  '<h2>كيف كان أداؤك؟</h2>'+ratings.slice(1).map((r,i)=>btn('rate'+(i+1),r,log()[skill]?.r===i+1?'active':'')).join('')+'<p id="note"></p>'
 }
-function render(){stopBeat();closeLab()
+function render(){closePractice();closeLab()
  document.body.classList.toggle('dark',state.dark)
  const views=[home,()=>heading('رحلتي التعليمية')+course()+'<h2>دروس وتر</h2>'+bar(percent(state.done.length,lessons.length))+lessons.map(([v],i)=>btn('lesson'+i,`<em>${num(i)}</em><span>${v}</span>${state.done.includes(i)?'✓':'←'}`,'line')).join(''),
  ()=>heading('تدريب اليوم')+'<p>'+fmt(total(log()))+' من '+p.minutes+' دقيقة · '+btn('go4','تعديل الخطة')+'</p>'+rows(),stats,settings,timer,

@@ -1,0 +1,52 @@
+// Sheet recognition client: sends a PDF or image to the add-on, polls the job, returns parsed notes.
+import {readAnyXML} from './notation.js'
+import {readMidi} from './midi.js'
+
+const arabicDigits=s=>s.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+
+async function failure(r){
+ let m='تعذّر التعرّف على النوتة.'
+ try{m=(await r.json()).error||m}catch{}
+ if(r.status===405||r.status===404&&!m.includes('صلاحية')||r.status===501&&!m.includes('غير متاح'))m='قراءة النوتة المصوّرة تعمل من إضافة وتر في هوم أسيستنت فقط.'
+ return Error(m)
+}
+
+// opts: {pages:'2', halfFlat:'EB', onStep:(seconds,step)=>{}, cancelled:()=>bool}
+export async function recognize(file,opts={}){
+ if(file.size>20*1024*1024)throw Error('حجم الملف أكبر من ٢٠ ميغابايت.')
+ const pages=arabicDigits(String(opts.pages||'').trim()).replace(/\s*[،,]\s*/g,' ')
+ const t0=Date.now()
+ let step=''
+ const tick=setInterval(()=>opts.onStep?.(Math.round((Date.now()-t0)/1000),step),1000)
+ try{
+  const r=await fetch('api/omr'+(pages?'?sheets='+encodeURIComponent(pages):''),{method:'POST',body:file,headers:{'Content-Type':file.type||'application/octet-stream'}})
+  if(r.status!==202)throw await failure(r)
+  const {job}=await r.json()
+  let res
+  for(;;){
+   await new Promise(ok=>setTimeout(ok,3000))
+   if(opts.cancelled?.())return null
+   res=await fetch('api/omr/'+job,{cache:'no-store'})
+   if(res.status!==202)break
+   try{step=(await res.json()).step||''}catch{}
+  }
+  if(!res.ok)throw await failure(res)
+  const page=res.headers.get('X-Watar-Pages')
+  const score=await readAnyXML(await res.arrayBuffer(),{halfFlat:opts.halfFlat})
+  return {...score,page:page&&page!=='all'?page:''}
+ }catch(err){
+  if(err.message==='Failed to fetch')throw Error('انقطع الاتصال. أعد تحميل الصفحة ثم حاول مجدداً.')
+  throw err
+ }finally{clearInterval(tick)}
+}
+
+// Any score file the user picks: PDF/image goes to recognition, MusicXML/MIDI is read here.
+export async function openScore(file,opts={}){
+ if(/\.(pdf|png|jpe?g)$/i.test(file.name)||/^(application\/pdf|image\/)/.test(file.type))return recognize(file,opts)
+ if(file.size>3000000)throw Error('حجم الملف أكبر من ثلاثة ميغابايت.')
+ const buf=await file.arrayBuffer()
+ if(/\.midi?$/i.test(file.name))return {...readMidi(new Uint8Array(buf)),warnings:[]}
+ return readAnyXML(buf,{halfFlat:opts.halfFlat})
+}
+
+export const halfFlatOptions='<option value="">بلا تحويل</option><option value="EB">مي وسي نصف بيمول (راست، سيكاه)</option><option value="E">مي نصف بيمول (بياتي، صبا)</option><option value="B">سي نصف بيمول</option>'

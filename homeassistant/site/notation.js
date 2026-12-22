@@ -73,6 +73,7 @@ export function readXML(text,opts={}){
    }
   }
   const info={events:[],forward:false,backward:0,ending:null,endingStop:false,implicit:m.getAttribute('implicit')==='yes',len:0,dc:false,fine:false}
+  const marked=new Set()
   let pos=0,max=0,last=null
   for(const c of m.children){
    const name=c.localName
@@ -111,7 +112,11 @@ export function readXML(text,opts={}){
      if(i<0)continue
      let alter=Math.round(2*Number(pitch.querySelector('alter')?.textContent||0))/2
      // Arabic scores mark half-flats in the key signature with a slashed flat that recognition reads as a flat.
-     if(alter===-1&&opts.halfFlat?.includes(pitch.querySelector('step')?.textContent)&&!kid(c,'accidental')){alter=-0.5;warn.add('حُوّلت بيمولات دليل المقام على '+[...opts.halfFlat].map(x=>({E:'مي',B:'سي',A:'لا',D:'ري'})[x]).join(' و')+' إلى نصف بيمول.')}
+     // Arabic scores put a slashed flat (half-flat) in the key signature; recognition reads it as a flat or misses it.
+     // With a maqam chosen, that letter becomes half-flat unless this bar wrote its own accidental for it.
+     const step=pitch.querySelector('step')?.textContent,where=step+num(pitch,'octave')
+     if(kid(c,'accidental'))marked.add(where)
+     else if((alter===-1||alter===0)&&opts.halfFlat?.includes(step)&&!marked.has(where)){alter=-0.5;warn.add('صُحّح دليل المقام: '+[...opts.halfFlat].map(x=>({E:'مي',B:'سي',A:'لا',D:'ري'})[x]).join(' و')+' نصف بيمول.')}
      p=12*(1+num(pitch,'octave'))+natural[i]+alter
     }else if(!kid(c,'rest'))continue
     const tieStart=[...c.querySelectorAll('tie')].some(t=>t.getAttribute('type')==='start')
