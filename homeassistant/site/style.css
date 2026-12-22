@@ -329,3 +329,13 @@ html:lang(en) .pmetro .prow{flex-wrap:wrap}
  html:lang(en) .menuPanel{right:5px}
  html:lang(en) .logo{font-size:26px}
 }
+.studyList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.studyList button{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:12px;text-align:start;padding:15px;background:color-mix(in srgb,var(--bg) 95%,var(--green))}
+.studyList button:hover{border-color:var(--green)}
+@media(max-width:950px){header nav button,header nav summary{font-size:13px;padding-inline:4px}header .logo{font-size:25px}}
+@media(max-width:780px){
+ header nav,html:lang(en) header nav{grid-template-columns:0.85fr 1.18fr 1fr 1.25fr .8fr;align-items:stretch}
+ header nav>button,header nav>.more summary{font-size:clamp(11px,3vw,14px);padding:8px 1px;line-height:1.4;white-space:normal}
+ header nav>.more summary{display:flex;align-items:center;justify-content:center;height:100%}
+ .studyList button{padding:12px 10px;font-size:15px}
+}

@@ -124,20 +124,25 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape') document.querySelector('.more')?.removeAttribute('open')
 })
+const studyTools=[1,3,2,4,6,9,10]
+function study(){
+ return heading('Practice')+'<div class="studyList">'+studyTools.map(i=>btn('train'+i,tools[i]+'<span aria-hidden="true"> →</span>')).join('')+btn('go1','Watar lessons →')+'</div>'
+}
 function render(){const dock=root.querySelector('#practice');closeLab()
  document.body.classList.toggle('dark',state.dark)
  const views=[home,()=>heading('My learning journey')+course()+'<h2>Watar lessons</h2>'+bar(percent(state.done.length,lessons.length))+lessons.map(([v],i)=>btn('lesson'+i,`<em>${num(i)}</em><span>${v}</span>${state.done.includes(i)?'✓':'→'}`,'line')).join(''),
  dailyPage,stats,settings,timer,
- ()=>btn('go1','→ My journey')+heading(lessons[lesson][0])+'<p>'+lessons[lesson][1]+'</p>'+btn('complete',state.done.includes(lesson)?'Mark incomplete':'Mark complete','primary'),course,()=>'',lab]
+ ()=>btn('go1','→ My journey')+heading(lessons[lesson][0])+'<p>'+lessons[lesson][1]+'</p>'+btn('complete',state.done.includes(lesson)?'Mark incomplete':'Mark complete','primary'),course,()=>'',lab,study]
  const scorePage=page===9&&currentTool===5
- const extra=tools.map((name,i)=>i===5?'':btn('train'+i,name)).join('')
+ const studying=[1,6,10].includes(page)||page===9&&studyTools.includes(currentTool)
+ const extra=tools.map((name,i)=>i===5||studyTools.includes(i)?'':btn('train'+i,name)).join('')
  root.innerHTML=`<header><div>${btn('train5','Watar','logo')}
-<nav aria-label=Navigation>${btn('train5','Score',scorePage?'active':'')}${btn('go8','Practice',page===8?'active':'')}
+<nav aria-label=Navigation>${btn('train5','Score',scorePage?'active':'')}${btn('go8','Play Along',page===8?'active':'')}${btn('go10','Practice',studying?'active':'')}
 ${btn('go2','Daily practice',[2,5].includes(page)?'active':'')}
-<details class=more><summary class="${!scorePage&&![2,5,8].includes(page)?'active':''}">More</summary>
-<div class=menuPanel><strong>Tools</strong>${extra}<strong>My journey</strong>${nav.map((v,i)=>i===2?'':btn('go'+i,v)).join('')}</div></details>
+<details class=more><summary class="${!studying&&!scorePage&&![2,5,8].includes(page)?'active':''}">More</summary>
+<div class=menuPanel><strong>Tools</strong>${extra}<strong>My journey</strong>${nav.map((v,i)=>[1,2].includes(i)?'':btn('go'+i,v)).join('')}</div></details>
 </nav><button type="button" class="language" data-a="language" lang="${document.dir==='rtl'?'en':'ar'}">${document.dir==='rtl'?'English':'العربية'}</button>${btn('theme',state.dark?'☀':'☾','moon')}</div></header>
-<main class="${scorePage?'scorePage':[1,2,4,5,6,7,8,9].includes(page)?'narrow':''}">${views[page]()}</main>`
+<main class="${scorePage?'scorePage':[1,2,4,5,6,7,8,9,10].includes(page)?'narrow':''}">${views[page]()}</main>`
  document.querySelector('.moon') .setAttribute('aria-label','Switch theme')
  const main=root.querySelector('main') 
  if(dock)main.prepend(dock)
