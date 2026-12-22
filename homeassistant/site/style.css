@@ -265,3 +265,32 @@ meter,progress{accent-color:var(--green)}
 #practice .pbpm output{font-size:46px}
 #practice .pscore .prow button,#practice .pscore .pfile{padding:8px 12px}
 @media(max-width:520px){#practice .pscore .prow{gap:4px;font-size:14px}#practice .pscore .prow button,#practice .pscore .pfile{padding:8px 6px}}
+/* Shared practice controls */
+#practice{max-width:780px;margin:0 auto 18px}
+#practice [hidden],#practice.daily .pscore>.prow:first-child,#practice.daily .prec,#practice.daily .pscore details{display:none}
+.instruments{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.instruments [data-x=expand]{order:3;font-size:22px;padding:2px 8px}
+#practice:not(.expanded) :is(.gauge,.pmetro h3,.pmetro small,.prange,.pmetro details,[data-x=tap]){display:none}
+#practice:not(.expanded) .instruments .pcard{display:flex;flex-direction:row;justify-content:center;align-items:center;gap:8px;padding:5px 9px;border-radius:14px}
+#practice:not(.expanded) .ptuner{flex-wrap:wrap}
+#practice:not(.expanded) .pbpm{gap:6px}
+#practice:not(.expanded) .pbpm button{width:32px;height:32px;font-size:18px}
+#practice:not(.expanded) :is(.pbpm output,.pnote){font-size:20px;line-height:1.4;min-height:0}
+#practice:not(.expanded) .pcents{font-size:12px;min-height:0}
+#practice:not(.expanded) .ptuner:has(#pnote:empty) .pcents{display:none}
+#practice:not(.expanded) .instruments .pbig{margin:0;padding:5px 10px;font-size:14px}
+#practice:not(.expanded) .pmetro .prow{margin:0}
+#practice:not(.expanded) .pdots{gap:5px;margin:0;align-items:center}
+#practice:not(.expanded) .pdots i{width:8px;height:8px}
+#practice.expanded .instruments .pcard{flex:1 1 255px}
+.exercise{display:flex;align-items:center;gap:6px}
+.exercise .line{min-width:0;flex:1;overflow-wrap:anywhere}
+.exercise>button:last-child:not(.line){font-size:14px;padding:6px}
+@media(max-width:780px){
+ header nav{grid-template-columns:repeat(4,1fr)}
+ header nav>button,.more summary{font-size:13px}
+ #practice:not(.expanded) .instruments .pcard{width:100%}
+ #practice:not(.expanded) .instruments .ptuner{width:calc(100% - 44px);order:2}
+ #practice:not(.expanded) .ptuner .pcents{font-size:11px}
+ #practice:not(.expanded) .pdots{max-width:90px;flex-wrap:wrap}
+}

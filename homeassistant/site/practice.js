@@ -21,8 +21,8 @@ export function studio(){
  const arc=(c,r)=>{const a=Math.PI*(1-(c+50)/100);return [150+r*Math.cos(a),150-r*Math.sin(a)]}
  const ticks=[-50,-25,-10,0,10,25,50].map(c=>{const [x1,y1]=arc(c,c%25?112:106),[x2,y2]=arc(c,122);return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/>'}).join('')
  return `<section id="practice">
-<h1>التمرين</h1>
-<div class="pgrid">
+<div class="instruments">
+<button data-x="expand" aria-expanded="false" aria-label="تفاصيل المترونوم والتونر">⌄</button>
 <div class="pcard ptuner">
  <svg class="gauge" viewBox="0 0 300 175" aria-hidden="true"><path class="arc" d="M30 150A120 120 0 0 1 270 150"/><path class="zone" d="${'M'+arc(-8,120).join(' ')+'A120 120 0 0 1 '+arc(8,120).join(' ')}"/><g class="ticks">${ticks}</g><text x="20" y="172">♭</text><text x="272" y="172">♯</text><g class="needle"><line x1="150" y1="150" x2="150" y2="40"/><circle cx="150" cy="150" r="11"/></g></svg>
  <div class="pnote" id="pnote">—</div>
@@ -38,9 +38,10 @@ export function studio(){
  <details><summary>الميزان والصوت</summary><div class="pchips" id="pmeter">${meters.map(b=>'<button data-meter="'+b+'">'+b+'/4</button>').join('')}</div><label class="pvol">الصوت<input type="range" min="0" max="100" value="${p.volume}" id="pvol"></label><div class="pchips" id="psub">${subs.map(([n,s,t])=>'<button data-sub="'+n+'" title="'+t+'">'+s+'</button>').join('')}</div>
  <label class="prhythm">الإيقاع<select id="prhythm"><option value="-1">نبض منتظم</option>${rhythms.map(([n,b,u],i)=>'<option value="'+i+'">'+n+' · '+b+'/'+u+'</option>').join('')}</select></label>
  </details><div class="pdots" id="pdots" dir="ltr"></div>
- <div class="prow"><button class="pbig" data-x="play">▶ ابدأ</button><button data-x="tap">انقر للسرعة</button></div>
+ <div class="prow"><button class="pbig" data-x="play">▶ المترونوم</button><button data-x="tap">انقر للسرعة</button></div>
  
 </div>
+</div><div class="pgrid">
 <div class="pcard pscore">
 
  <div class="prow">
@@ -146,7 +147,7 @@ export function stopBeat(){
  ticket++
  if(loop){
   const s=Math.round((Date.now()-playedFrom)/1000)
-  if(s>=20)logTime(s)
+  if(s>=20&&!daily)logTime(s)
   if(follow&&pass>=0)finishPass()
  }
  clearInterval(loop);loop=null
@@ -154,7 +155,7 @@ export function stopBeat(){
  if(follow&&recorder&&p.autoRec)stopRec()
  follow=null
  if(!document.querySelector('#practice'))return
- $('[data-x=play]').textContent='▶ ابدأ';$('[data-x=along]').textContent='▶ اعزف مع النوتة'
+ $('[data-x=play]').textContent='▶ المترونوم';$('[data-x=along]').textContent='▶ اعزف مع النوتة'
  $('#pdots').querySelectorAll('.on').forEach(d=>d.classList.remove('on'))
  $('#pstaff').querySelectorAll('g.now').forEach(g=>g.classList.remove('now'))
 }
@@ -279,16 +280,17 @@ function followHit(t,f,a){
  $('#pnow').textContent=(grade==='off'?'✗ المطلوب '+label(best.p)+' · عزفت '+heard:'✓ '+label(best.p))+(Math.abs(c)>8&&grade!=='off'?' ('+(c>0?'+':'')+c+' سنت)':'')+' · '+(Math.abs(d)<=40?'في الوقت':(d<0?'مبكّر ':'متأخّر ')+Math.abs(d)+' م.ث')
 }
 async function upload(file){
+ const generation=visit
  const status=$('#pscoreStatus'),input=$('#pfile')
  input.disabled=true
  status.textContent='جارٍ فتح «'+file.name+'»…'
  try{
-  const s=await openScore(file,{pages:$('#ppages').value,halfFlat:p.halfFlat,cancelled:()=>closed,
+  const s=await openScore(file,{pages:$('#ppages').value,halfFlat:p.halfFlat,cancelled:()=>closed||generation!==visit,
    onStep:(sec,step)=>status.textContent='جارٍ قراءة النوتة'+(step&&step!=='all'?' · الصفحة '+step:'')+'… '+sec+' ثانية. قد تستغرق كل صفحة دقيقة أو أكثر.'})
-  if(!s||closed)return
+  if(!s||closed||generation!==visit)return
   stopBeat();saveScore(s)
   status.textContent=(s.page?'قُرئت الصفحة '+s.page+'. ':'')+'تم: '+s.notes.filter(n=>n.p!==null).length+' نغمة بميزان '+s.beats+'/4. '+(s.warnings||[]).join(' ')+' عدّل أي نغمة خاطئة من النوتة.'
- }catch(err){status.textContent=err.message}
+ }catch(err){if(generation===visit)status.textContent=err.message}
  finally{input.disabled=false;input.value=''}
 }
 
@@ -350,7 +352,7 @@ function stopRec(){if(recorder&&recorder.state!=='inactive')recorder.stop()}
 export function mount(log){
  closed=false;logTime=log||(()=>{})
  const el=document.querySelector('#practice')
- drawControls();loadScore();drawTakes()
+ drawControls();drawTakes()
  el.oninput=e=>{
   if(e.target.id==='pseek'&&score){
    const i=+e.target.value-1
@@ -381,6 +383,11 @@ export function mount(log){
  }
  el.onclick=async e=>{
   const note=e.target.closest('#pstaff [data-i]')
+  if(note&&daily){
+   $('#pseek').value=Number(note.dataset.i)+1
+   $('#pseek').dispatchEvent(new Event('input',{bubbles:true}))
+   return
+  }
   if(note){
    const edit=el.querySelector('[data-score="edit"]')
    edit.dataset.index=note.dataset.i
@@ -390,10 +397,15 @@ export function mount(log){
   }
   const b=e.target.closest('button');if(!b)return
   const a=b.dataset.x
+  if(a==='expand'){
+   const open=el.classList.toggle('expanded')
+   b.setAttribute('aria-expanded',String(open))
+   b.textContent=open?'⌃':'⌄'
+  }
   if(b.dataset.meter){p.beats=+b.dataset.meter;p.rhythm=-1;save();drawControls();if(loop&&!follow)play()}
   if(b.dataset.sub){p.sub=+b.dataset.sub;p.rhythm=-1;save();drawControls();if(loop&&!follow)play()}
   if(b.dataset.del){try{await store('readwrite',s=>s.delete(+b.dataset.del))}catch{}drawTakes()}
-  if(a==='play')return loop&&!follow?stopBeat():play()
+  if(a==='play')return loop?stopBeat():play()
   if(a==='along')return loop&&follow?stopBeat():play(true)
   if(a==='minus'||a==='plus')tempo(p.bpm+(a==='plus'?1:-1))
   if(a==='tap'){
@@ -406,5 +418,33 @@ export function mount(log){
   if(a==='rec')return recorder?stopRec():startRec()
  }
 }
+let daily=null,view=-1,visit=0
+export function showPractice(page,item){
+ const el=document.querySelector('#practice')
+ if(page===view&&daily===item)return
+ visit++
+ if(follow)stopBeat()
+ else ticket++
+ if(loop&&!!daily!==!!item){
+  const seconds=Math.round((Date.now()-playedFrom)/1000)
+  if(!daily&&seconds>=20)logTime(seconds)
+  playedFrom=Date.now()
+ }
+ if(recorder)stopRec()
+ view=page;daily=item
+ el.classList.toggle('daily',!!item)
+ el.querySelector('.pgrid').hidden=page!==8&&!item?.score
+ say('');$('#psum').textContent=''
+ if(item){
+  if(item.bpm||item.score){
+   p.rhythm=-1;p.sub=1;p.beats=item.score?.beats||4
+   tempo(item.bpm||item.score.bpm||80);drawControls()
+   if(loop)play()
+  }
+  score=item.score
+  drawScore()
+ }else if(page===8)loadScore()
+}
 export function closePractice(){closed=true;stopBeat();stopMic();cancelAnimationFrame(frame)}
+window.addEventListener('pageshow',()=>{closed=false})
 window.addEventListener('pagehide',closePractice)

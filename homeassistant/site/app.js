@@ -1,6 +1,6 @@
 import {coach} from './coach.js'
 import {lab,mountLab,closeLab,data as labData,chooseTool,names as tools} from './lab.js'
-import {studio,mount,closePractice} from './practice.js'
+import {studio,mount,showPractice} from './practice.js'
 import {date,total,plan,names,levels} from './model.js'
                                    
 const exercises=[
@@ -31,8 +31,31 @@ const btn=(a       ,t       ,c='')=>`<button type="button" class="${c}" data-a="
 const heading=(t       )=>'<h1>'+t+'</h1>'
 const num=(i       )=>(i+1).toLocaleString('ar-EG',{minimumIntegerDigits:2})
 const ratings=['','أحتاج إلى مراجعة','مقبول','متقن في تقديري']
+                                                                                         
+const routine           =state.routine??=exercises.map(([title,info],id)=>({id,title,info}))
+const findItem=(id       )=>routine.find(x=>x.id===id) 
+const goal=(x         )=>x.minutes?60*x.minutes:targets()[x.id]
+let editing=-1
 function rows(){
-return targets().map((t,i)=>btn('play'+i,`<em>${num(i)}</em><span>${exercises[i][0]}<small>${names[i]} ${seconds(i)?' · '+fmt(seconds(i)):''}</small>${bar(percent(seconds(i),t))}</span><b>${fmt(t)}</b><i>${seconds(i)>=t?'✓':'←'}</i>`,'line')).join('')
+ return routine.map((x,j)=>{
+  const s=seconds(x.id),t=goal(x)
+  const details=[names[x.id],x.score?'♫ '+x.score.notes.length+' نغمة':'',x.bpm?x.bpm+' نبضة':'',s?fmt(s):''].filter(Boolean).join(' · ')
+  return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'←'}</i>`,'line')+(page===2?btn('editItem'+x.id,'تعديل'):'')+'</div>'
+ }).join('')
+}
+function dailyPage(){
+ const x=findItem(editing)
+ if(editing<0)return heading('تدريب اليوم')+btn('addItem','＋ إضافة تمرين','primary')+btn('go4','هدف اليوم · '+p.minutes+' دقيقة')+rows()
+ const staff=JSON.parse(localStorage.getItem('watarLab')||'{}').staff
+ return heading(x?'تعديل التمرين':'تمرين جديد')+`<form id="dailyForm">
+ <label>اسم التمرين<input name="title" required maxlength="80" pattern=".*\\S.*" value="${esc(x?.title)}"></label>
+ <label>طريقة التدريب (اختياري)<input name="info" maxlength="500" value="${esc(x?.info)}"></label>
+ <div class="fields"><label>الدقائق<input name="duration" type="number" required min="1" max="240" value="${x?goal(x)/60:5}"></label>
+ <label>سرعة المترونوم<input name="bpm" type="number" required min="30" max="220" value="${x?.bpm||staff?.bpm||80}"></label></div>
+ <label>النوتة<select name="sheet">${x?.score?'<option value="keep">الاحتفاظ بالنوتة المرفقة</option>':''}<option value="">بدون نوتة</option>
+ ${staff?.notes?.length?'<option value="copy">إرفاق نسخة من النوتة الحالية · '+staff.notes.length+' نغمة</option>':''}</select></label>
+ <small>اكتب أو ارفع نوتة في «النوتة» ثم أرفق نسختها هنا.</small>
+ <p><button class="primary">حفظ التمرين</button>${btn('go2','إلغاء')}${x?btn('removeItem'+x.id,'حذف التمرين'):''}</p></form>`
 }
 const counts         =state.courseCounts??=[0,0]
 function course(){
@@ -48,11 +71,11 @@ function course(){
  return page===7?heading('اشتراكي في عودلاين')+'<p>سجّل الدخول وشاهد الدروس على موقع عودلاين. عد إلى وتر لتحديث عدد الدروس يدوياً. يُحفظ العدد على هذا المتصفح فقط.</p><form>'+steps.join('')+'<button class="primary">حفظ التقدّم</button></form>':steps[current]
 }
 function home(){
- const n=percent(total(log()),p.minutes*60),next=targets().findIndex((t,i)=>seconds(i)<t)
+ const n=percent(total(log()),p.minutes*60),next=routine.find(x=>seconds(x.id)<goal(x))?.id??-1
  const today=new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long'}).format(new Date())
  return `<article class="spread"><section class="intro"><small>أكاديمية العود المَشرقي · ${levels[p.level]}</small>
  <h1>${p.name?'أهلاً '+esc(p.name)+'،<br>':''}موعدٌ مع العود</h1>
- ${btn(!p.ready?'go4':'play'+Math.max(next,0),!p.ready?'خصّص خطتك ←':next<0?'تدرّب أكثر ←':n?'تابع التدريب ←':'ابدأ التدريب ←','ink')}</section>
+ ${btn(!p.ready?'go4':next<0?'go2':'play'+next,!p.ready?'خصّص خطتك ←':next<0?'تدرّب أكثر ←':n?'تابع التدريب ←':'ابدأ التدريب ←','ink')}</section>
  <section class="practice"><small>${today}</small><h2>تمارين اليوم <b>${fmt(total(log()))} من ${p.minutes} دقيقة</b></h2>${bar(n)}${rows()}</section>
  <section class="foot">${btn('go1','رحلتي التعليمية ←')}<small>${state.done.length} من ${lessons.length} دروس تأسيسية</small>${bar(percent(state.done.length,lessons.length))}${course()}</section></article>`
 }
@@ -82,8 +105,9 @@ function stats(){
  <aside><h2>المهارات</h2>${names.map((v,i)=>{const r=days.map(d=>log(d)[i]?.r).find(Boolean);return '<p>'+v+' · '+fmt(days.reduce((a,d)=>a+(log(d)[i]?.s||0),0))+'<small>آخر تقييم ذاتي: '+(ratings[r]||'لم تقيّم بعد')+'</small></p>'}).join('')}</aside></div>`
 }
 function timer(){
- return btn('go2','→ خطة اليوم')+heading(exercises[skill][0])+'<p>'+exercises[skill][1]+'</p><div class="clock" dir="ltr"></div>'+bar(0)+
- '<p>الهدف اليومي: '+fmt(targets()[skill])+'</p>'+btn('toggle',running?'إيقاف مؤقت':'ابدأ المؤقت','primary')+btn('go2','حفظ وعودة')+
+ const x=findItem(skill)
+ return btn('go2','→ خطة اليوم')+heading(esc(x.title))+'<p>'+esc(x.info)+'</p><div class="clock" dir="ltr"></div>'+bar(0)+
+ '<p>الهدف اليومي: '+fmt(goal(x))+'</p>'+btn('toggle',running?'إيقاف مؤقت':'ابدأ المؤقت','primary')+btn('go2','حفظ وعودة')+
  '<h2>كيف كان أداؤك؟</h2>'+ratings.slice(1).map((r,i)=>btn('rate'+(i+1),r,log()[skill]?.r===i+1?'active':'')).join('')+'<p id="note"></p>'
 }
 document.addEventListener('click',e=>{
@@ -92,21 +116,29 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape') document.querySelector('.more')?.removeAttribute('open')
 })
-function render(){closePractice();closeLab()
+function render(){const dock=root.querySelector('#practice');closeLab()
  document.body.classList.toggle('dark',state.dark)
  const views=[home,()=>heading('رحلتي التعليمية')+course()+'<h2>دروس وتر</h2>'+bar(percent(state.done.length,lessons.length))+lessons.map(([v],i)=>btn('lesson'+i,`<em>${num(i)}</em><span>${v}</span>${state.done.includes(i)?'✓':'←'}`,'line')).join(''),
- ()=>heading('تدريب اليوم')+'<p>'+fmt(total(log()))+' من '+p.minutes+' دقيقة · '+btn('go4','تعديل الخطة')+'</p>'+rows(),stats,settings,timer,
- ()=>btn('go1','→ رحلتي')+heading(lessons[lesson][0])+'<p>'+lessons[lesson][1]+'</p>'+btn('complete',state.done.includes(lesson)?'إلغاء علامة الإكمال':'أتممت الدرس','primary'),course,studio,lab]
+ dailyPage,stats,settings,timer,
+ ()=>btn('go1','→ رحلتي')+heading(lessons[lesson][0])+'<p>'+lessons[lesson][1]+'</p>'+btn('complete',state.done.includes(lesson)?'إلغاء علامة الإكمال':'أتممت الدرس','primary'),course,()=>'',lab]
  const scorePage=page===9&&currentTool===5
  const extra=tools.map((name,i)=>i===5?'':btn('train'+i,name)).join('')
  root.innerHTML=`<header><div>${btn('train5','وتر','logo')}
 <nav aria-label=التنقل>${btn('train5','النوتة',scorePage?'active':'')}${btn('go8','التمرين',page===8?'active':'')}
-<details class=more><summary class="${!scorePage&&page!==8?'active':''}">المزيد</summary>
-<div class=menuPanel><strong>الأدوات</strong>${extra}<strong>رحلتي</strong>${nav.map((v,i)=>btn('go'+i,v)).join('')}</div></details>
+${btn('go2','تدريب اليوم',[2,5].includes(page)?'active':'')}
+<details class=more><summary class="${!scorePage&&![2,5,8].includes(page)?'active':''}">المزيد</summary>
+<div class=menuPanel><strong>الأدوات</strong>${extra}<strong>رحلتي</strong>${nav.map((v,i)=>i===2?'':btn('go'+i,v)).join('')}</div></details>
 </nav>${btn('theme',state.dark?'☀':'☾','moon')}</div></header>
 <main class="${scorePage?'scorePage':[1,2,4,5,6,7,8,9].includes(page)?'narrow':''}">${views[page]()}</main>`
  document.querySelector('.moon') .setAttribute('aria-label','تبديل المظهر')
- if(page===9)mountLab();if(page===8)mount((seconds       )=>{const today=state.logs[date()]??={};const entry=today[1]??={s:0};entry.s+=seconds;save()});if(page===5)paint()
+ const main=root.querySelector('main') 
+ if(dock)main.prepend(dock)
+ else {
+  main.insertAdjacentHTML('afterbegin',studio())
+  mount((seconds       )=>{const today=state.logs[date()]??={};const entry=today[1]??={s:0};entry.s+=seconds;save()})
+ }
+ showPractice(page,page===5?findItem(skill):null)
+ if(page===9)mountLab();if(page===5)paint()
  if(page===4)suggest()
 }
 function suggest(){
@@ -118,7 +150,7 @@ function suggest(){
 function paint(){
  const s=seconds(skill)
  document.querySelector('.clock') .textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')
- document.querySelector             ('.track div') .style.width=percent(s,targets()[skill])+'%'
+ document.querySelector             ('.track div') .style.width=percent(s,goal(findItem(skill)))+'%'
 }
 function tick(){
  if(date()!==day){running=false;day=date();if(page!==4&&page!==8&&page!==9)render();return}
@@ -135,6 +167,14 @@ window.addEventListener('pagehide',()=>{closeLab();tick();running=false;if(page=
 root.addEventListener('change',()=>{if(page===4)suggest()})
 root.addEventListener('submit',e=>{
  e.preventDefault()
+ if(page===2){
+  const f=new FormData(e.target                   ),old=findItem(editing)
+  const score=f.get('sheet')==='keep'?old?.score:f.get('sheet')==='copy'?JSON.parse(localStorage.getItem('watarLab')||'{}').staff:undefined
+  const item={id:editing,title:String(f.get('title')).trim(),info:String(f.get('info')),minutes:Number(f.get('duration')),bpm:Number(f.get('bpm')),score}
+  if(old)routine[routine.indexOf(old)]=item
+  else {routine.push(item);state.nextItem=editing+1}
+  save();editing=-1;render();scrollTo(0,0);return
+ }
  if(page===7){
  const data=new FormData(e.target                   )
  counts[0]=Number(data.get('step0'));counts[1]=Number(data.get('step1'))
@@ -159,7 +199,13 @@ root.addEventListener('click',e=>{
  running=false
  const i=Number(a.match(/\d+$/)?.[0])
  if(a.startsWith('train')){currentTool=i;chooseTool(i);page=9}
- if(a.startsWith('go'))page=i
+ if(a.startsWith('go')){page=i;editing=-1}
+ if(a==='addItem')editing=state.nextItem??exercises.length
+ if(a.startsWith('editItem'))editing=i
+ if(a.startsWith('removeItem')){
+  if(!confirm('حذف التمرين من الخطة؟ سيبقى وقت التدريب محفوظاً.'))return
+  routine.splice(routine.indexOf(findItem(i)),1);editing=-1;save()
+ }
  if(a.startsWith('play')){skill=i;page=5}
  if(a.startsWith('lesson')){lesson=i;page=6}
  if(a==='complete'){state.done=state.done.includes(lesson)?state.done.filter((n       )=>n!==lesson):[...state.done,lesson];save();page=1}
