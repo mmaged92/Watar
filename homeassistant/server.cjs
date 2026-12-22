@@ -88,7 +88,7 @@ function omr(req,res,ingress){
   const cleanup=()=>{fs.rmSync(dir,{recursive:true,force:true});finish()}
   let log=''
   const child=spawn(engine,['-batch','-transcribe','-export','-output',output,'--',input],{
-   env:{...process.env,HOME:process.env.HOME||os.tmpdir(),JAVA_TOOL_OPTIONS:'-Djava.awt.headless=true'},
+   env:{...process.env,HOME:process.env.HOME||os.tmpdir(),JAVA_TOOL_OPTIONS:'-Djava.awt.headless=true',GDK_SCALE:'1'},
    stdio:['ignore','pipe','pipe'],detached:true
   })
   const keep=d=>{log=(log+d).slice(-4000)}
