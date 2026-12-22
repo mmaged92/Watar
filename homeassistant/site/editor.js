@@ -3,7 +3,7 @@ import {midiFile,readMidi} from './midi.js'
 import {label,hz} from './music.js'
 import {sound} from './beat.js'
 import {sheet} from './sheet.js'
-import {recognize,halfFlatOptions} from './omr.js'
+import {archiveScore,recognize,halfFlatOptions} from './omr.js'
 import {values,base,dotted,spelling,timeline,musicXML,readXML,readAnyXML,glyph,line,mark} from './notation.js'
 const options=(arr,v)=>arr.map(([n,t])=>'<option value="'+n+'" '+(n===v?'selected':'')+'>'+t+'</option>').join('')
 const lengths=['مستديرة','بيضاء منقوطة','بيضاء','سوداء منقوطة','سوداء','ذات سن منقوطة','ذات سن','ذات سنّين']
@@ -11,16 +11,27 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const $=s=>el.querySelector('#'+s)
  const score=data.staff??={notes:(data.score||[]).map(p=>({p,d:4})),beats:4,bpm:80}
  const pitches=Array.from({length:97},(_,i)=>[36+i/2,label(36+i/2)])
- el.insertAdjacentHTML('beforeend',`<div class="meter">${bpm}<label>الميزان<select id="beatsScore">${options(Array.from({length:16},(_,i)=>[i+1,(i+1)+'/4']),score.beats)}</select></label></div>
- <div class="omr"><label class="primary">رفع نوتة من PDF أو صورة<input id="omr" type="file" accept="application/pdf,image/png,image/jpeg"></label>
- <label>الصفحات<input id="omrPages" placeholder="الكل" inputmode="numeric" maxlength="20"></label>
+ el.insertAdjacentHTML('beforeend',`<div class="scoreTop"><div class="meter">${bpm}<label>الميزان<select id="beatsScore">${options(Array.from({length:16},(_,i)=>[i+1,(i+1)+'/4']),score.beats)}</select></label></div>
+ <div class="omr"><button id="newScore">＋ نوتة جديدة</button><label class="primary">رفع نوتة PDF<input id="omr" type="file" accept="application/pdf,image/png,image/jpeg"></label>
+ </div></div><details class="importOptions"><summary>خيارات الرفع</summary><div class="meter"><label>الصفحات<input id="omrPages" placeholder="الكل" inputmode="numeric" maxlength="20"></label>
  <label>ربع التون في دليل المقام<select id="omrKey">${halfFlatOptions}</select></label></div>
- <small>يقرأ المحرّك النغمات والميزان والتكرارات ويضعها في المدرّج لتراجعها. في النوتة العربية يظهر نصف البيمول كبيمول مشطوب، فاختر المقام ليُصحَّح تلقائياً.</small>
+ <small>يقرأ المحرّك النغمات والميزان والتكرارات ويضعها في المدرّج لتراجعها. في النوتة العربية يظهر نصف البيمول كبيمول مشطوب، فاختر المقام ليُصحَّح تلقائياً.</small></details>
  <p id="omrStatus" role="status"></p>
  <div id="scoreScroll" dir="ltr"><div id="staffLine"></div><div id="needle" hidden></div></div>
+<div class="noteSeek" dir="ltr"><input type="range" min="1" value="1" id="seek" aria-label="موضع النغمة"><output for="seek" id="seekCount"></output></div>
   <p id="scoreStatus" role="status"></p>
+ <div id="fixPanel" hidden>
+ <div class="fixRow"><strong id="fixTitle"></strong><button id="cancelFix">إغلاق</button></div>
+ <div class="fixRow"><button id="lower">خفض ¼</button>
+ <select id="fixPitch" aria-label="النغمة الصحيحة">${options([['r','سكتة'],...pitches],60)}</select>
+ <button id="raise">رفع ¼</button></div>
+ <label>القيمة الزمنية<select id="duration"></select></label>
+ <div class="fixRow"><button id="previewFix">استماع</button><button id="applyFix" class="primary">حفظ التصحيح</button><button id="undoFix">تراجع</button></div>
+ <div class="fixRow"><button id="append">＋ إضافة للنهاية</button><button id="beforeNote">إدراج قبل</button><button id="afterNote">إدراج بعد</button><button id="remove">حذف</button></div>
+ <small id="fixResult" role="status"></small>
+ </div>
  <div id="listening" hidden>● الميكروفون يعمل · اضغط إيقاف لإنهاء الاستماع</div>
- <details id="practiceScore"><summary>اعزف معي · متابعة بالميكروفون</summary>
+ <div id="evaluation"></div><details class="scoreOptions"><summary>التعديل وخيارات العزف</summary><details id="practiceScore"><summary>اعزف معي · متابعة بالميكروفون</summary>
  <p>حدّد أول نغمة وآخر نغمة في المقطع أدناه. اعزف نغمة واحدة في كل مرة وافصل النغمات المتكررة بسكتة قصيرة. لا يُحفظ صوتك.</p>
  <div class="meter"><label>هامش النغمة بالسنت<select id="tolerance"><option>10</option><option selected>20</option><option>24</option></select></label>
  <label>تعويض التأخير بالمللي ثانية<input type="number" min="-500" max="500" id="latency" value="${data.delayMs||0}"></label></div>
@@ -32,25 +43,33 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  <small>استخدم سماعات. دورة واحدة بعد عدّ تمهيدي لا يقلّ عن مازورة. لا يتوقّف المؤشر عند الخطأ. تعويض التأخير الموجب يُطرح من الزمن المقاس. النتائج تقريبية، وقد يتعذّر رصد العزف السريع.</small>
  <p>أخضر للصحيح، ذهبي للقريب أو المصحّح، أحمر للمختلف، ورمادي لغير المحسوم.</p>
  </details>
- <div id="evaluation"></div>
- <div class="meter"><label>النغمة<select id="pitch">${options([['r','سكتة'],...pitches],60)}</select></label><label>القيمة الزمنية<select id="duration">${options(values.map((d,i)=>[d,lengths[i]]),4)}</select></label></div>
- <div id="editButtons"><button id="append" class="primary">إضافة</button><button id="replace">تعديل المحددة</button><button id="remove">حذف المحددة</button><button id="undoEdit">تراجع</button></div>
- <small>اختر النغمة من المدرّج لتعديلها. يبدأ العزف من اليسار، وكل نبضة تساوي سوداء.</small>
+
+ <details><summary>النوتات السابقة</summary><div id="historyList"></div></details>
+ <details><summary>المقطع والتكرار</summary>
  <div class="meter"><label>التشغيل<select id="mode"><option>اللحن والنقر</option><option>اللحن فقط</option><option>النقر فقط</option></select></label><label class="integration"><input type="checkbox" id="loopNotes">تكرار</label></div>
   <div class="meter"><label>من النغمة<input id="startAt" type="number" min="1" value="1"></label><label>إلى النغمة<input id="endAt" type="number" min="1"></label><label>العدّ التمهيدي<select id="lead"><option value="0">بدون</option><option value="1">مازورة</option><option value="2">مازورتان</option></select></label></div>
- <div><button id="run" class="primary">عزف</button><button id="rangePlay">عزف المقطع</button><button id="fromNote">من المحددة</button><button id="halt">إيقاف</button></div>
+ <div class="scoreActions"><button id="run" class="primary">عزف</button><button id="rangePlay">عزف المقطع</button><button id="fromNote">من المحددة</button><button id="halt">إيقاف</button></div></details>
  <details><summary>استيراد وتصدير النوتة</summary><label>ملف ميدي أو ميوزك إكس إم إل (مضغوط أو غير مضغوط)<input id="xml" type="file" accept=".xml,.musicxml,.mxl,.mid,.midi"></label><button id="export">تصدير ميوزك إكس إم إل</button><button id="midiOut">تصدير ميدي</button><small>يُؤخذ الخط اللحني الأعلى من الجزء الأول وتُفكّ التكرارات. يعتمد ميدي على مجال انحناء صوتي مقداره نصفا تون في كل اتجاه.</small><p id="result"></p></details>
- <h2>متابعة النوتة المصوّرة</h2><label>فتح ملف نوتة محلي<input type="file" id="pdf" accept="application/pdf"></label><div id="sheet"></div>`)
+ <details><summary>عرض PDF فقط</summary><label>فتح ملف نوتة محلي<input type="file" id="pdf" accept="application/pdf"></label><div id="sheet"></div></details></details>`)
  $('tempo').value=score.bpm
- let selected=score.notes.length-1,undo=[],parts,total,audio,interval,frame,closed=false
- $('scoreScroll').after($('run').parentElement)
- const mic=follower(el,data,save,score,scroll,()=>parts,stop,inputFactory)
+ let seekStart=0,selected=score.notes.length?0:-1,undo=[],parts,total,audio,interval,frame,closed=false
+ const actions=$('run').parentElement
+ actions.before($('rangePlay'),$('fromNote'))
+ $('seek').parentElement.after(actions)
+ actions.append($('testPitch'))
+ actions.insertAdjacentHTML('beforeend','<button id="correct">تصحيح النغمة</button>')
+ $('testPitch').textContent='اعزف معي'
+ $('testPitch').className='withMic'
+ $('run').textContent='تشغيل'
+ $('evaluation').after($('listening'))
+ $('practiceScore').querySelector('summary').textContent='إعدادات الميكروفون والتقييم'
+ const mic=follower(el,data,save,score,(x,i)=>{scroll(x);if(i!=null)position(i)},()=>parts,stop,inputFactory)
  const pdf=sheet(el,tempo,stop)
  function stop(){
  mic.end()
  clearInterval(interval);cancelAnimationFrame(frame);audio?.close();audio=null
  $('needle').hidden=true
- $('run').textContent='عزف';if(parts)select(selected,false)
+ $('run').textContent=seekStart?'تشغيل من هنا':'تشغيل';if(parts)select(selected,false)
  }
  function scroll(x){
  const pane=$('scoreScroll')
@@ -86,46 +105,144 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const size=Math.max(width,300)
  const lines=Array.from({length:5},(_,i)=>line(0,72+i*10,size,72+i*10)).join('')
  $('staffLine').innerHTML='<svg width="'+size+'" height="265" xmlns="http://www.w3.org/2000/svg">'+lines+svg+'<text class="sig" x="54" y="89">'+beats+'</text><text class="sig" x="54" y="110">4</text></svg>'
+ seekStart=0;$('run').textContent='تشغيل'
+ $('seek').max=Math.max(1,score.notes.length)
+ $('seek').parentElement.hidden=!score.notes.length
  select(selected,false)
- $('undoEdit').disabled=!undo.length
+ $('undoFix').disabled=!undo.length
+ $('correct').textContent=parts.length?'تعديل النوتة':'إضافة نغمة'
+ if(!$('fixPanel').hidden)showFix()
  $('endAt').value=score.notes.length||1; $('startAt').value=1; $('startAt').max=$('endAt').max=score.notes.length||1
- for(const id of ['waitPitch','testPitch','rangePlay','replace','remove','fromNote','export','midiOut','run'])$(id).disabled=!parts.length
+ for(const id of ['waitPitch','testPitch','rangePlay','remove','fromNote','export','midiOut','run'])$(id).disabled=!parts.length
+ }
+ function position(i){
+  if(i<0)return
+  $('seek').value=i+1
+  $('seekCount').textContent=(i+1)+' / '+score.notes.length
+ }
+ $('seek').oninput=()=>{
+  const i=Number($('seek').value)-1
+  stop();pdf.stop();seekStart=i;select(i)
+  scroll(parts.find(part=>part.index===i).x)
+  if(!$('fixPanel').hidden)showFix()
+  $('run').textContent='تشغيل من هنا'
  }
  function select(i,load=true){
+ position(i)
  selected=i
  el.querySelectorAll('[data-idx]').forEach(g=>g.classList.toggle('chosen',+g.dataset.idx===i))
  const n=score.notes[i]
- if(load&&n){$('pitch').value=n.p??'r';$('duration').value=values.includes(n.d)?n.d:4}
  $('scoreStatus').textContent=n?'المحددة '+(i+1)+' من '+score.notes.length+' · '+total/4+' نبضة في اللحن':'أضف أول نغمة أو افتح نوتة محفوظة.'
  }
  function snapshot(){
  pdf.stop();stop()
- undo.push(structuredClone(score));if(undo.length>24)undo.shift()
+ undo.push({score:structuredClone(score),selected});if(undo.length>24)undo.shift()
  }
  function commit(){
  $('beatsScore').value=score.beats;$('tempo').value=score.bpm;save();draw()
  const part=parts.find(p=>p.index===selected)
  if(part)scroll(part.x)
  }
- $('staffLine').onclick=e=>{const g=e.target.closest('[data-idx]');if(g){stop();select(+g.dataset.idx)}}
+ const draftPitch=()=>$('fixPitch').value==='r'?null:Number($('fixPitch').value)
+ function updateFix(){
+  const value=draftPitch()
+  $('lower').disabled=value===null||value<=36
+  $('raise').disabled=value===null||value>=84
+  $('previewFix').disabled=value===null
+  const n=score.notes[selected]
+  $('applyFix').disabled=!n||(value===n.p&&+$('duration').value===n.d)
+  $('fixResult').textContent=''
+ }
+ function showFix(){
+  const n=score.notes[selected]
+  $('fixPanel').hidden=false
+  $('fixTitle').textContent=!n?'أضف أول نغمة':'النغمة '+(selected+1)+' · '+(n.p===null?'سكتة':label(n.p))
+  $('fixPitch').value=n?(n.p??'r'):60
+  const d=n?.d??4
+  const list=values.map((v,i)=>[v,lengths[i]+' · '+v+'/16'])
+  if(!values.includes(d))list.unshift([d,'المدة الأصلية · '+d+'/16'])
+  $('duration').innerHTML=options(list,d)
+  for(const id of ['beforeNote','afterNote','remove','applyFix'])$(id).hidden=!n
+  $('append').className=n?'':'primary'
+  updateFix()
+ }
+ $('correct').onclick=()=>{stop();pdf.stop();showFix()}
+ $('cancelFix').onclick=()=>{$('fixPanel').hidden=true;stop()}
+ $('duration').onchange=$('fixPitch').onchange=updateFix
+ for(const [id,delta] of [['lower',-.5],['raise',.5]])$(id).onclick=()=>{
+  $('fixPitch').value=draftPitch()+delta
+  updateFix()
+ }
+ $('previewFix').onclick=async()=>{
+  const pitch=draftPitch()
+  if(pitch===null)return
+  stop();pdf.stop()
+  const ctx=audio=new AudioContext()
+  await ctx.resume()
+  if(ctx!==audio)return
+  const o=ctx.createOscillator(),gain=ctx.createGain(),t=ctx.currentTime
+  o.type='triangle';o.frequency.value=hz(pitch,data.a)
+  gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.2,t+.01)
+  gain.gain.exponentialRampToValueAtTime(.0001,t+.95)
+  o.connect(gain).connect(ctx.destination)
+  o.onended=()=>{if(audio===ctx){audio=null;ctx.close()}}
+  o.start(t);o.stop(t+1)
+ }
+ $('applyFix').onclick=()=>{
+  const pitch=draftPitch()
+  snapshot()
+  score.notes[selected]={...score.notes[selected],p:pitch,d:+$('duration').value}
+  commit();select(selected)
+  $('fixResult').textContent='حُفظ التصحيح. اختر نغمة أخرى أو أغلق اللوحة.'
+ }
+
+ $('staffLine').onclick=e=>{const g=e.target.closest('[data-idx]');if(g){stop();pdf.stop();seekStart=0;select(+g.dataset.idx);scroll(parts.find(x=>x.index===selected).x);showFix()}}
  $('staffLine').onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();$('staffLine').onclick(e)}}
  $('beatsScore').onchange=()=>{snapshot();score.beats=+$('beatsScore').value;commit()}
  $('tempo').onchange=()=>{stop();pdf.stop();score.bpm=tempo();$('tempo').value=score.bpm;save()}
- for(const id of ['append','replace','remove'])$(id).onclick=()=>{
- snapshot()
- const n={p:$('pitch').value==='r'?null:+$('pitch').value,d:+$('duration').value}
- if(id==='append'){score.notes.push(n);selected=score.notes.length-1}
- if(id==='replace')score.notes[selected]=n
- if(id==='remove'){score.notes.splice(selected,1);selected=Math.min(selected,score.notes.length-1)}
- commit()
+ for(const id of ['append','beforeNote','afterNote','remove'])$(id).onclick=()=>{
+  const note={p:draftPitch(),d:+$('duration').value}
+  snapshot()
+  if(id==='remove'){
+   score.notes.splice(selected,1)
+   selected=Math.min(selected,score.notes.length-1)
+  }else{
+   selected=id==='append'?score.notes.length:selected+Number(id==='afterNote')
+   score.notes.splice(selected,0,note)
+  }
+  commit()
  }
- $('undoEdit').onclick=()=>{stop();pdf.stop();Object.assign(score,undo.pop());selected=score.notes.length-1;commit()}
+ $('undoFix').onclick=()=>{stop();pdf.stop();const prior=undo.pop();Object.assign(score,prior.score);selected=prior.selected;commit();if(selected>=0)select(selected)}
  for(const midi of [true,false]) $(midi?"midiOut":"export").onclick=()=>{
  const link=document.createElement('a')
  link.href=URL.createObjectURL(new Blob([(midi?midiFile:musicXML)(score.notes,score.beats,tempo())],{type:midi?'audio/midi':'application/vnd.recordare.musicxml+xml'}))
  link.download=midi?'watar.mid':'watar.musicxml';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
  }
+ function historyList(){
+  const items=JSON.parse(localStorage.getItem('watar-arrangements')||'[]')
+  const list=$('historyList')
+  list.textContent=items.length?'':'لا توجد نسخ سابقة على هذا الجهاز.'
+  for(const item of items){
+   const button=document.createElement('button')
+   button.textContent=new Date(item.date).toLocaleString('ar')+' · '+item.score.notes.length+' نغمة · '+item.score.beats+'/4'
+   button.onclick=()=>{
+    try{load(structuredClone(item.score));list.closest('details').open=false;$('omrStatus').textContent='فُتحت النسخة السابقة.'}
+    catch(err){$('omrStatus').textContent=err.message}
+   }
+   list.append(button)
+  }
+ }
+ historyList()
+ $('newScore').onclick=()=>{
+  try{archiveScore(score)}catch(err){$('omrStatus').textContent=err.message;return}
+  snapshot()
+  score.notes=[];selected=-1
+  $('omrStatus').textContent=''
+  $('result').textContent=''
+  commit();historyList();showFix()
+ }
  function load(imported){
+ archiveScore(score);historyList()
  const {warnings=[],...rest}=imported
  snapshot();Object.assign(score,rest,{bpm:rest.bpm>=30&&rest.bpm<=200?rest.bpm:80});selected=0
  commit()
@@ -154,6 +271,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  e.target.value=''
  }
   async function run(index,endIndex=score.notes.length,practice=null){
+ $('fixPanel').hidden=true
  if(!Number.isInteger(index)||!Number.isInteger(endIndex)||index<0||endIndex>score.notes.length||index>=endIndex){
  $('scoreStatus').textContent='حدّد بداية ونهاية ضمن اللحن، بحيث لا تسبق النهاية البداية.'
  return
@@ -214,12 +332,13 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  if(parts[pos].t>tick)pos=0
  while(pos+1<parts.length&&parts[pos+1].t<=tick)pos++
  const p=parts[pos],x=p.x+((parts[pos+1]?.x??p.x+26)-p.x)*(tick-p.t)/p.d
+ if(selected!==p.index)select(p.index,false)
  $('needle').style.left=x+'px';scroll(x)
  frame=requestAnimationFrame(move)
  }
  pump();interval=setInterval(pump,25);move()
  }
- $('run').onclick=()=>run(0);$('fromNote').onclick=()=>run(selected);$('halt').onclick=stop
+ $('run').onclick=()=>run(seekStart);$('fromNote').onclick=()=>run(selected);$('halt').onclick=stop
  $('rangePlay').onclick=()=>run(+$('startAt').value-1,+$('endAt').value)
  $('calibrate').onclick=async()=>{
  pdf.stop();stop()
@@ -232,7 +351,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  for(const [id,mode] of [['waitPitch','wait'],['testPitch','test']]){
  $(id).onclick=()=>{
  $('scoreScroll').scrollIntoView({block:'start'})
- run(+$('startAt').value-1,+$('endAt').value,mode)
+ run(seekStart||+$('startAt').value-1,+$('endAt').value,mode)
  }
  }
  draw();if(selected>=0)select(selected)

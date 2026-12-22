@@ -50,3 +50,15 @@ export async function openScore(file,opts={}){
 }
 
 export const halfFlatOptions='<option value="">بلا تحويل</option><option value="EB">مي وسي نصف بيمول (راست، سيكاه)</option><option value="E">مي نصف بيمول (بياتي، صبا)</option><option value="B">سي نصف بيمول</option>'
+
+// Preserve the current arrangement before starting another one.
+export function archiveScore(score){
+ if(!score?.notes?.length)return
+ const key='watar-arrangements'
+ const items=JSON.parse(localStorage.getItem(key)||'[]')
+ const copy={notes:score.notes,beats:score.beats,bpm:score.bpm}
+ const signature=JSON.stringify(copy)
+ const rest=items.filter(item=>JSON.stringify(item.score)!==signature)
+ try{localStorage.setItem(key,JSON.stringify([{date:Date.now(),score:copy},...rest]))}
+ catch{throw Error('لا توجد مساحة لحفظ نسخة. صدّر النوتة أولاً.')}
+}

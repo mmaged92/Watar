@@ -1,5 +1,5 @@
 import {coach} from './coach.js'
-import {lab,mountLab,closeLab,data as labData,chooseTool} from './lab.js'
+import {lab,mountLab,closeLab,data as labData,chooseTool,names as tools} from './lab.js'
 import {studio,mount,closePractice} from './practice.js'
 import {date,total,plan,names,levels} from './model.js'
                                    
@@ -18,7 +18,7 @@ const nav=['الرئيسية','رحلتي','تدريب اليوم','تقدّمي
 const key='watar1',root=document.querySelector('#root') 
 const state=JSON.parse(localStorage.getItem(key)||'null')||{p:{name:'',minutes:30,goal:0,level:0},logs:{},done:[],dark:false}
 const p=state.p
-let page=0,skill=0,lesson=0,running=false,last=0,day=date()
+let page=9,currentTool=5,skill=0,lesson=0,running=false,last=0,day=date()
 const save=()=>{try{localStorage.setItem(key,JSON.stringify(state))}catch{alert('تعذّر الحفظ. تحقّق من مساحة التخزين.')}}
 const esc=(v='')=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const log=(d=day)    =>state.logs[d]||{}
@@ -86,12 +86,25 @@ function timer(){
  '<p>الهدف اليومي: '+fmt(targets()[skill])+'</p>'+btn('toggle',running?'إيقاف مؤقت':'ابدأ المؤقت','primary')+btn('go2','حفظ وعودة')+
  '<h2>كيف كان أداؤك؟</h2>'+ratings.slice(1).map((r,i)=>btn('rate'+(i+1),r,log()[skill]?.r===i+1?'active':'')).join('')+'<p id="note"></p>'
 }
+document.addEventListener('click',e=>{
+ if(!(e.target           ).closest('.more')) document.querySelector('.more')?.removeAttribute('open')
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape') document.querySelector('.more')?.removeAttribute('open')
+})
 function render(){closePractice();closeLab()
  document.body.classList.toggle('dark',state.dark)
  const views=[home,()=>heading('رحلتي التعليمية')+course()+'<h2>دروس وتر</h2>'+bar(percent(state.done.length,lessons.length))+lessons.map(([v],i)=>btn('lesson'+i,`<em>${num(i)}</em><span>${v}</span>${state.done.includes(i)?'✓':'←'}`,'line')).join(''),
  ()=>heading('تدريب اليوم')+'<p>'+fmt(total(log()))+' من '+p.minutes+' دقيقة · '+btn('go4','تعديل الخطة')+'</p>'+rows(),stats,settings,timer,
  ()=>btn('go1','→ رحلتي')+heading(lessons[lesson][0])+'<p>'+lessons[lesson][1]+'</p>'+btn('complete',state.done.includes(lesson)?'إلغاء علامة الإكمال':'أتممت الدرس','primary'),course,studio,lab]
- root.innerHTML=`<header><div>${btn('go0','وتر','logo')}<nav>${nav.map((v,i)=>btn('go'+i,v,page===i?'active':'')).join('')}${btn("go8","الإيقاع",page===8?"active":"")}${btn("go9","الأدوات",page===9?"active":"")}</nav>${btn('theme',state.dark?'☀':'☾','moon')}</div></header><main class="${[1,2,4,5,6,7,8,9].includes(page)?'narrow':''}">${views[page]()}</main>`
+ const scorePage=page===9&&currentTool===5
+ const extra=tools.map((name,i)=>i===5?'':btn('train'+i,name)).join('')
+ root.innerHTML=`<header><div>${btn('train5','وتر','logo')}
+<nav aria-label=التنقل>${btn('train5','النوتة',scorePage?'active':'')}${btn('go8','التمرين',page===8?'active':'')}
+<details class=more><summary class="${!scorePage&&page!==8?'active':''}">المزيد</summary>
+<div class=menuPanel><strong>الأدوات</strong>${extra}<strong>رحلتي</strong>${nav.map((v,i)=>btn('go'+i,v)).join('')}</div></details>
+</nav>${btn('theme',state.dark?'☀':'☾','moon')}</div></header>
+<main class="${scorePage?'scorePage':[1,2,4,5,6,7,8,9].includes(page)?'narrow':''}">${views[page]()}</main>`
  document.querySelector('.moon') .setAttribute('aria-label','تبديل المظهر')
  if(page===9)mountLab();if(page===8)mount((seconds       )=>{const today=state.logs[date()]??={};const entry=today[1]??={s:0};entry.s+=seconds;save()});if(page===5)paint()
  if(page===4)suggest()
@@ -134,7 +147,8 @@ root.addEventListener('submit',e=>{
  save();page=0;render();scrollTo(0,0)
 })
 root.addEventListener('click',e=>{
- const a=(e.target           ).closest('button')?.dataset.a
+ const action=(e.target           ).closest('button')?.dataset
+ const a=action?.a
  if(!a)return
  if(a==='theme'){state.dark=!state.dark;document.body.classList.toggle('dark',state.dark);save();document.querySelector('.moon') .textContent=state.dark?'☀':'☾';const b=document.querySelector('form [data-a=theme]');if(b)b.textContent=state.dark?'الوضع الفاتح':'الوضع الداكن';return}
  tick()
@@ -143,13 +157,19 @@ root.addEventListener('click',e=>{
  log()[skill].r=Number(a.slice(-1));save();render();return}
  if(a==='toggle'){running=!running;last=Date.now();render();return}
  running=false
- const i=Number(a.slice(-1))
- if(a.startsWith('train')){chooseTool(i);page=9}
+ const i=Number(a.match(/\d+$/)?.[0])
+ if(a.startsWith('train')){currentTool=i;chooseTool(i);page=9}
  if(a.startsWith('go'))page=i
  if(a.startsWith('play')){skill=i;page=5}
  if(a.startsWith('lesson')){lesson=i;page=6}
  if(a==='complete'){state.done=state.done.includes(lesson)?state.done.filter((n       )=>n!==lesson):[...state.done,lesson];save();page=1}
  render();scrollTo(0,0)
+ if(action?.score==='new')document.querySelector                   ('#newScore')?.click()
+ if(action?.score==='edit'){
+  const note=document.querySelector             ('#staffLine [data-idx="'+Number(action.index??0)+'"]')
+  if(note)note.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+  else document.querySelector                   ('#correct')?.click()
+ }
 })
 render()
 if(window.top===window.self && ['/', '/index.html'].includes(location.pathname) && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js')

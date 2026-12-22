@@ -3,7 +3,7 @@ import {rhythms,clamp,sound} from './beat.js'
 import {label,hz,cents,detect} from './music.js'
 import {lineStaff} from './notation.js'
 import {matcher} from './follow.js'
-import {openScore,halfFlatOptions} from './omr.js'
+import {archiveScore,openScore,halfFlatOptions} from './omr.js'
 
 const KEY='watar-practice'
 const p={bpm:80,beats:4,sub:1,rhythm:-1,count:1,volume:70,halfFlat:'',loop:true,autoRec:false,...JSON.parse(localStorage.getItem(KEY)||'{}')}
@@ -15,7 +15,7 @@ const meters=[2,3,4,5,6,7]
 
 let ctx,bus,loop=null,frame=0,queue=[],k=0,bar=0,next=0,start=0,taps=[],ticket=0,playedFrom=0
 let mic=null,recorder=null,recChunks=[],recStart=0,closed=true
-let score=null,follow=null,pass=-1,shown=-1,done={},results=[]
+let seekStart=0,score=null,follow=null,pass=-1,shown=-1,done={},results=[]
 
 export function studio(){
  const arc=(c,r)=>{const a=Math.PI*(1-(c+50)/100);return [150+r*Math.cos(a),150-r*Math.sin(a)]}
@@ -35,32 +35,33 @@ export function studio(){
  <small>نبضة في الدقيقة</small>
  <div class="prange" dir="ltr"><span>30</span><input type="range" min="30" max="220" value="${p.bpm}" id="ptempo" aria-label="السرعة"><span>220</span></div>
  <div class="pchips" id="pmeter">${meters.map(b=>'<button data-meter="'+b+'">'+b+'/4</button>').join('')}</div>
- <div class="pchips" id="psub">${subs.map(([n,s,t])=>'<button data-sub="'+n+'" title="'+t+'">'+s+'</button>').join('')}</div>
+ <details><summary>خيارات الإيقاع</summary><div class="pchips" id="psub">${subs.map(([n,s,t])=>'<button data-sub="'+n+'" title="'+t+'">'+s+'</button>').join('')}</div>
  <label class="prhythm">الإيقاع<select id="prhythm"><option value="-1">نبض منتظم</option>${rhythms.map(([n,b,u],i)=>'<option value="'+i+'">'+n+' · '+b+'/'+u+'</option>').join('')}</select></label>
- <div class="pdots" id="pdots" dir="ltr"></div>
+ </details><div class="pdots" id="pdots" dir="ltr"></div>
  <div class="prow"><button class="pbig" data-x="play">▶ ابدأ</button><button data-x="tap">انقر للسرعة</button></div>
  <label class="pvol">الصوت<input type="range" min="0" max="100" value="${p.volume}" id="pvol"></label>
 </div>
 <div class="pcard pscore">
  <h3>النوتة</h3>
  <div class="prow">
+  <button data-a="train5" data-score="new">＋ نوتة جديدة</button>
+  <button data-a="train5" data-score="edit">تعديل النوتة</button>
   <label class="pbig pfile">📄 رفع نوتة<input type="file" id="pfile" accept="application/pdf,image/png,image/jpeg,.xml,.musicxml,.mxl,.mid,.midi"></label>
   <label>الصفحات<input id="ppages" placeholder="الكل" maxlength="20" inputmode="numeric"></label>
   <label>ربع التون<select id="phalf">${halfFlatOptions}</select></label>
  </div>
- <small>PDF أو صورة أو ميوزك إكس إم إل أو ميدي. تُحفظ النوتة وتظهر أيضاً في الأدوات ← النوتة لتعديلها.</small>
+ <small>PDF أو صورة أو ميوزك إكس إم إل أو ميدي. تُحفظ النوتة وتظهر أيضاً في النوتة لتعديلها.</small>
  <p id="pscoreStatus" role="status"></p>
  <div class="staff" id="pstaff" dir="ltr"></div>
+<div class="noteSeek" dir="ltr"><input type="range" min="1" value="1" id="pseek" aria-label="موضع النغمة"><output for="pseek" id="pseekCount"></output></div>
  <strong id="pnow"></strong>
  <div class="prow"><button class="pbig" data-x="along">▶ اعزف مع النوتة</button><label class="integration"><input type="checkbox" id="ploop">تكرار</label><label class="integration"><input type="checkbox" id="pauto">سجّلني أثناء العزف</label><label>العدّ التمهيدي<select id="pcount"><option value="0">بدون</option><option value="1">مازورة</option><option value="2">مازورتان</option></select></label></div>
  <small id="psum"></small>
 </div>
-<div class="pcard prec">
- <h3>التسجيل</h3>
+<details class="pcard prec"><summary>التسجيل</summary>
  <div class="prow"><button class="pbig" data-x="rec">● سجّل</button><b id="prectime" dir="ltr"></b></div>
  <small>يُسجَّل صوت الميكروفون فقط بدون النقر. تبقى التسجيلات على هذا الجهاز.</small>
- <div id="ptakes"></div>
-</div>
+ <div id="ptakes"></div></details>
 </div>
 </section>`
 }
@@ -130,7 +131,7 @@ async function play(along=false){
    p.rhythm=-1;p.beats=score.beats;p.sub=1;drawControls()
    await startMic()
    if(mine!==ticket)return
-   follow={notes:score.notes};layout();pass=-1;done={};results=[]
+   follow={notes:score.notes.slice(seekStart),offset:seekStart};layout();pass=-1;done={};results=[]
    if(p.autoRec&&!recorder)startRec()
   }
   bus=ctx.createGain();bus.gain.value=p.volume/100;bus.connect(ctx.destination)
@@ -207,14 +208,23 @@ function loadScore(){
  score=notes?.length?{notes,beats:d.staff?.beats||4,bpm:d.staff?.bpm||p.bpm}:null
  drawScore()
 }
+function position(i){
+ $('[data-score="edit"]').dataset.index=String(i)
+ $('#pseek').value=i+1
+ $('#pseekCount').textContent=(i+1)+' / '+score.notes.length
+}
 function drawScore(){
+ seekStart=0
+ $('#pseek').parentElement.hidden=!score
+ if(score){$('#pseek').max=score.notes.length;position(0)}
  const el=$('#pstaff')
- if(!score){el.innerHTML='';$('#pnow').textContent='لا توجد نوتة بعد. ارفع ملفاً أو اكتب نوتة في الأدوات ← النوتة.';return}
+ if(!score){el.innerHTML='';$('#pnow').textContent='لا توجد نوتة بعد. ارفع ملفاً أو اكتب نوتة في النوتة.';return}
  try{el.innerHTML=lineStaff(score.notes,score.beats)}catch{el.innerHTML='';$('#pnow').textContent='تعذّر رسم هذه النوتة.';return}
  $('#pnow').textContent=score.notes.filter(n=>n.p!==null).length+' نغمة بميزان '+score.beats+'/4. اضغط «اعزف مع النوتة».'
 }
 function saveScore(s){
  const d=lab()
+ archiveScore(score)
  d.staff={notes:s.notes,beats:s.beats,bpm:s.bpm>=30&&s.bpm<=200?s.bpm:(d.staff?.bpm||80)}
  localStorage.setItem('watarLab',JSON.stringify(d))
  score={...d.staff}
@@ -224,7 +234,7 @@ function saveScore(s){
 function layout(){
  const u=60/p.bpm/4
  let t=0
- follow.items=follow.notes.map(({p:n,d},i)=>{const e={i,p:n,start:t,len:d*u};t+=d*u;return e})
+ follow.items=follow.notes.map(({p:n,d},i)=>{const e={i:i+follow.offset,p:n,start:t,len:d*u};t+=d*u;return e})
  follow.total=t
 }
 function finishPass(){
@@ -246,7 +256,7 @@ function followFrame(t){
  }
  const pos=rel-round*follow.total,e=follow.items.findLast(x=>x.start<=pos)
  if(!e||e.i===shown)return
- shown=e.i
+ shown=e.i;position(e.i)
  const box=$('#pstaff')
  box.querySelectorAll('g.now').forEach(g=>g.classList.remove('now'))
  const g=box.querySelectorAll('g[data-i="'+e.i+'"]');g.forEach(x=>x.classList.add('now'))
@@ -277,7 +287,7 @@ async function upload(file){
    onStep:(sec,step)=>status.textContent='جارٍ قراءة النوتة'+(step&&step!=='all'?' · الصفحة '+step:'')+'… '+sec+' ثانية. قد تستغرق كل صفحة دقيقة أو أكثر.'})
   if(!s||closed)return
   stopBeat();saveScore(s)
-  status.textContent=(s.page?'قُرئت الصفحة '+s.page+'. ':'')+'تم: '+s.notes.filter(n=>n.p!==null).length+' نغمة بميزان '+s.beats+'/4. '+(s.warnings||[]).join(' ')+' عدّل أي نغمة خاطئة من الأدوات ← النوتة.'
+  status.textContent=(s.page?'قُرئت الصفحة '+s.page+'. ':'')+'تم: '+s.notes.filter(n=>n.p!==null).length+' نغمة بميزان '+s.beats+'/4. '+(s.warnings||[]).join(' ')+' عدّل أي نغمة خاطئة من النوتة.'
  }catch(err){status.textContent=err.message}
  finally{input.disabled=false;input.value=''}
 }
@@ -342,11 +352,24 @@ export function mount(log){
  const el=document.querySelector('#practice')
  drawControls();loadScore();drawTakes()
  el.oninput=e=>{
+  if(e.target.id==='pseek'&&score){
+   const i=+e.target.value-1
+   if(follow)stopBeat()
+   seekStart=i;position(i)
+   const box=$('#pstaff')
+   box.querySelectorAll('g.now').forEach(g=>g.classList.remove('now'))
+   const g=box.querySelector('g[data-i="'+i+'"]')
+   if(g){g.classList.add('now');box.scrollLeft=Math.max(0,g.getBBox().x-box.clientWidth/3)}
+   const pitch=score.notes[i].p
+   $('#pnow').textContent='ابدأ من هنا · '+(pitch===null?'سكتة':label(pitch))
+   return
+  }
   if(e.target.id==='ptempo')tempo(+e.target.value)
   if(e.target.id==='pvol'){p.volume=+e.target.value;save();if(bus)bus.gain.value=p.volume/100}
  }
  el.onchange=e=>{
   const t=e.target
+  if(t.id==='pseek')return
   if(t.id==='pfile'&&t.files[0])return upload(t.files[0])
   if(t.id==='prhythm'){p.rhythm=+t.value;if(p.rhythm>=0)p.beats=rhythms[p.rhythm][1]}
   if(t.id==='ploop')p.loop=t.checked
@@ -357,6 +380,14 @@ export function mount(log){
   if(loop&&t.id==='prhythm')play(!!follow)
  }
  el.onclick=async e=>{
+  const note=e.target.closest('#pstaff [data-i]')
+  if(note){
+   const edit=el.querySelector('[data-score="edit"]')
+   edit.dataset.index=note.dataset.i
+   edit.click()
+   delete edit.dataset.index
+   return
+  }
   const b=e.target.closest('button');if(!b)return
   const a=b.dataset.x
   if(b.dataset.meter){p.beats=+b.dataset.meter;p.rhythm=-1;save();drawControls();if(loop&&!follow)play()}

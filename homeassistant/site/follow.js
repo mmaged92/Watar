@@ -85,7 +85,7 @@ export function follower(el,data,save,score,scroll,getParts,stop,inputFactory){
  }
  function here(target){
  const part=getParts().find(p=>p.index===target.index)
- $('needle').hidden=false;$('needle').style.left=part.x+'px';scroll(part.x)
+ $('needle').hidden=false;$('needle').style.left=part.x+'px';scroll(part.x,target.index)
  $('scoreStatus').textContent='اعزف '+label(target.p)+' · '+hz(target.p,data.a).toFixed(1)+' هرتز'
  }
  function finish(results){

@@ -9,14 +9,14 @@ const load=()=>JSON.parse(localStorage.getItem('watarLab')||'{}')
 export const data={a:440,offset:0,length:60,tuning:[36,41,45,50,55,60],results:[],cards:{},songs:[],...load()}
 export const save=()=>localStorage.setItem('watarLab',JSON.stringify(data))
 export const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
-const names=['دوزان العود','المقامات','بطاقات المراجعة','تدريب الأذن','العزف بالسماع','النوتة','تقنيات العود','التسجيل','مكتبتي','التقاسيم','سجلّ المهارات']
+export const names=['دوزان العود','المقامات','بطاقات المراجعة','تدريب الأذن','العزف بالسماع','النوتة','تقنيات العود','التسجيل','مكتبتي','التقاسيم','سجلّ المهارات']
 const $=s=>document.querySelector('#lab '+s)
 const b=(a,t)=>'<button type="button" data-l="'+a+'">'+t+'</button>'
 const opts=(list,v=0)=>list.map((n,i)=>'<option value="'+i+'" '+(v===i?'selected':'')+'>'+n+'</option>').join('')
 const sel=(id,t,list,v)=>'<label>'+t+'<select id="'+id+'">'+opts(list,v)+'</select></label>'
 const rand=n=>Math.floor(Math.random()*n)
-export function lab(){return '<section id="lab"><div id="tools">'+names.map((n,i)=>b('tab'+i,n)).join('')+'</div><article></article></section>'}
-let tab=0,target=-1,scale=0,transpose=0,question,deckIndex=0,phrase=[],hint=0,attempt=[],root=60
+export function lab(){return '<section id="lab"><article></article></section>'}
+let tab=5,target=-1,scale=0,transpose=0,question,deckIndex=0,phrase=[],hint=0,attempt=[],root=60
 function silence(){bus?.disconnect();bus=null}
 export function closeLab(){
  token++;silence();clearInterval(interval);stream?.getTracks().forEach(t=>t.stop());stream=null;closeWorkspace()
@@ -135,11 +135,12 @@ function report(){
 }
 function view(){
  closeLab();phrase=[];question=null;history=[]
- $('#tools').querySelectorAll('button').forEach((el,i)=>el.classList.toggle('active',i===tab))
+
  $('article').innerHTML='<h1>'+names[tab]+'</h1>'+([tuner,academy,review,ear,hearing,null,skills,null,null,improv,report][tab]?.()||'')
  if([5,7,8].includes(tab))workspace(tab,$('article'),{data,save,esc,play,silence})
 }
 export function mountLab(){
+ Object.assign(data,load())
  view()
  const el=document.querySelector('#lab')
  el.onchange=e=>{
