@@ -13,6 +13,7 @@ function handler(ingress){
   if(ingress&&req.socket.remoteAddress!=='172.30.32.2')return reject(403)
   const pathname=req.url.split('?')[0]
   if(pathname==='/api/omr'&&req.method==='POST')return omr(req,res,ingress)
+  if(pathname.startsWith('/api/omr/')&&req.method==='GET')return job(res,pathname.slice(9))
   if(!['GET','HEAD'].includes(req.method))return reject(405)
   const file=pathname==='/'?'index.html':pathname.slice(1)
   if(!pathname.startsWith('/')||!assets.has(file)||ingress&&file==='sw.js')return reject(404)
@@ -37,10 +38,19 @@ function handler(ingress){
 const engine=process.env.AUDIVERIS||'/usr/local/bin/audiveris'
 const LIMIT=20*1024*1024,TIMEOUT=8*60*1000
 let busy=false
+const jobs=new Map()
+function job(res,id){
+ const j=jobs.get(id)
+ if(!j)return reply(res,404,'انتهت صلاحية هذه المهمة. ارفع الملف من جديد.')
+ if(!j.result)return reply(res,202,JSON.stringify({state:'running',seconds:Math.round((Date.now()-j.start)/1000),step:j.step}))
+ const {code,body,type,page}=j.result
+ if(!res.headersSent)res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Watar-Pages':page||''})
+ res.end(body)
+}
 const recent=[]
 function reply(res,code,body,type='application/json; charset=utf-8'){
  if(res.headersSent)return
- res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(typeof body==='string'?JSON.stringify({error:body}):body)
+ res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(typeof body==='string'&&!body.startsWith('{')?JSON.stringify({error:body}):body)
 }
 function kind(buf){
  if(buf.subarray(0,5).toString('latin1')==='%PDF-')return '.pdf'
@@ -57,8 +67,35 @@ function find(dir){
  }
  return out.sort()
 }
+function pages(buf){
+ const n=(buf.toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g)||[]).length
+ return Math.min(Math.max(n,1),8)
+}
+function audiveris(input,output,sheets,deadline){
+ return new Promise(resolve=>{
+  fs.mkdirSync(output,{recursive:true})
+  const args=['-batch','-transcribe','-export','-output',output]
+  if(sheets.length)args.push('-sheets',...sheets)
+  args.push('--',input)
+  let log=''
+  const child=spawn(engine,args,{
+   env:{...process.env,HOME:process.env.HOME||os.tmpdir(),JAVA_TOOL_OPTIONS:'-Djava.awt.headless=true',GDK_SCALE:'1'},
+   stdio:['ignore','pipe','pipe'],detached:true
+  })
+  const kill=()=>{try{process.kill(-child.pid,'SIGKILL')}catch{}}
+  const keep=d=>{log=(log+d).slice(-3000)}
+  child.stdout.on('data',keep);child.stderr.on('data',keep)
+  const timer=setTimeout(kill,Math.max(1000,deadline-Date.now()))
+  child.on('error',()=>{clearTimeout(timer);resolve({files:[],log:'spawn failed',kill})})
+  child.on('close',code=>{clearTimeout(timer);let files=[];try{files=find(output)}catch{}resolve({files,log,code,kill})})
+  audiveris.current=kill
+ })
+}
 function omr(req,res,ingress){
  if(!fs.existsSync(engine))return reply(res,501,'التعرّف على النوتة غير متاح في هذه النسخة.')
+ const query=new URLSearchParams(req.url.split('?')[1]||'')
+ const wanted=(query.get('sheets')||'').trim()
+ if(wanted&&!/^\d{1,2}(-\d{1,2})?( \d{1,2}(-\d{1,2})?){0,5}$/.test(wanted))return reply(res,400,'اكتب أرقام الصفحات مثل 2 أو 2-3.')
  const now=Date.now()
  while(recent.length&&now-recent[0]>3600000)recent.shift()
  if(!ingress&&recent.length>=30)return reply(res,429,'تم بلوغ الحد المسموح من الملفات في هذه الساعة. حاول لاحقاً.')
@@ -76,40 +113,49 @@ function omr(req,res,ingress){
  })
  req.on('error',()=>{if(!done){done=true;finish()}})
  req.on('close',()=>{if(!done){done=true;finish()}})
- req.on('end',()=>{
+ req.on('end',async()=>{
   if(done)return
   done=true
   const buf=Buffer.concat(chunks),ext=kind(buf)
   if(!ext){finish();return reply(res,415,'اختر ملف PDF أو صورة PNG أو JPG.')}
   let dir
   try{dir=fs.mkdtempSync(path.join(os.tmpdir(),'omr-'))}catch{finish();return reply(res,500,'تعذّر تجهيز مجلد العمل.')}
-  const input=path.join(dir,'sheet'+ext),output=path.join(dir,'out')
-  fs.writeFileSync(input,buf);fs.mkdirSync(output)
-  const cleanup=()=>{fs.rmSync(dir,{recursive:true,force:true});finish()}
-  let log=''
-  const child=spawn(engine,['-batch','-transcribe','-export','-output',output,'--',input],{
-   env:{...process.env,HOME:process.env.HOME||os.tmpdir(),JAVA_TOOL_OPTIONS:'-Djava.awt.headless=true',GDK_SCALE:'1'},
-   stdio:['ignore','pipe','pipe'],detached:true
-  })
-  const keep=d=>{log=(log+d).slice(-4000)}
-  child.stdout.on('data',keep);child.stderr.on('data',keep)
-  const timer=setTimeout(()=>{try{process.kill(-child.pid,'SIGKILL')}catch{}},TIMEOUT)
-  res.on('close',()=>{if(child.exitCode===null){try{process.kill(-child.pid,'SIGKILL')}catch{}}})
-  child.on('error',()=>{clearTimeout(timer);cleanup();reply(res,500,'تعذّر تشغيل محرّك التعرّف.')})
-  child.on('close',code=>{
-   clearTimeout(timer)
-   try{
-    const files=find(output)
-    if(!files.length){
-     console.log('OMR produced no MusicXML (exit '+code+'):\n'+log)
-     return reply(res,422,'لم يتعرّف المحرّك على نوتة في هذا الملف. جرّب نسخة أوضح أو صفحة واحدة.')
+  const input=path.join(dir,'sheet'+ext)
+  fs.writeFileSync(input,buf)
+  const deadline=Date.now()+TIMEOUT
+  const id=require('node:crypto').randomBytes(12).toString('hex')
+  const j={start:Date.now(),result:null,step:'all'}
+  jobs.set(id,j)
+  for(const [k,v] of jobs)if(Date.now()-v.start>30*60000)jobs.delete(k)
+  reply(res,202,JSON.stringify({job:id}))
+  const json=error=>({type:'application/json; charset=utf-8',body:JSON.stringify({error})})
+  try{
+   const sheets=wanted?wanted.split(' '):[]
+   let run=await audiveris(input,path.join(dir,'all'),sheets,deadline),page=wanted||'all'
+   // A cover page or a page Audiveris cannot assemble can sink the whole book: retry page by page.
+   if(!run.files.length&&!wanted&&ext==='.pdf'){
+    const n=pages(buf)
+    console.log('OMR: whole file failed, trying '+n+' page(s) one by one')
+    let best=null
+    for(let p=1;p<=n&&Date.now()<deadline;p++){
+     j.step=p+'/'+n
+     const r=await audiveris(input,path.join(dir,'p'+p),[String(p)],deadline)
+     const f=r.files[0]
+     if(f&&(!best||fs.statSync(f).size>fs.statSync(best.file).size))best={file:f,page:String(p)}
+     if(!f)run=r
     }
-    console.log('OMR ok: '+files.map(f=>path.basename(f)).join(', '))
-    const name=files[0]
-    reply(res,200,fs.readFileSync(name),name.endsWith('.mxl')?'application/vnd.recordare.musicxml':'application/vnd.recordare.musicxml+xml')
-   }catch{reply(res,500,'تعذّر قراءة نتيجة التعرّف.')}
-   finally{cleanup()}
-  })
+    if(best){run={files:[best.file]};page=best.page}
+   }
+   if(!run.files.length){
+    console.log('OMR produced no MusicXML (exit '+run.code+'):\n'+run.log)
+    j.result={code:422,...json('لم يتعرّف المحرّك على نوتة في هذا الملف. جرّب تحديد الصفحة التي فيها النوتة، أو نسخة أوضح.')}
+   }else{
+    const name=run.files[0]
+    console.log('OMR ok: '+path.basename(name)+' (pages '+page+')')
+    j.result={code:200,type:name.endsWith('.mxl')?'application/vnd.recordare.musicxml':'application/vnd.recordare.musicxml+xml',body:fs.readFileSync(name),page}
+   }
+  }catch(e){console.log('OMR error',e);j.result={code:500,...json('تعذّر قراءة نتيجة التعرّف.')}}
+  finally{fs.rmSync(dir,{recursive:true,force:true});finish()}
  })
 }
 function options(){
@@ -128,5 +174,5 @@ if(require.main===module){
  http.createServer(handler(true)).listen(8099,'0.0.0.0',()=>console.log('Watar ingress ready'))
  if(standalone)http.createServer(handler(false)).listen(8091,'0.0.0.0',()=>console.log('Standalone origin enabled. Protect with Cloudflare Access and firewall rules.'))
 }
-module.exports={handler,assets,kind}
+module.exports={handler,assets,kind,pages}
 

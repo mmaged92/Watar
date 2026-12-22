@@ -11,7 +11,10 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const score=data.staff??={notes:(data.score||[]).map(p=>({p,d:4})),beats:4,bpm:80}
  const pitches=Array.from({length:97},(_,i)=>[36+i/2,label(36+i/2)])
  el.insertAdjacentHTML('beforeend',`<div class="meter">${bpm}<label>الميزان<select id="beatsScore">${options(Array.from({length:16},(_,i)=>[i+1,(i+1)+'/4']),score.beats)}</select></label></div>
- <div class="omr"><label class="primary">رفع نوتة من PDF أو صورة<input id="omr" type="file" accept="application/pdf,image/png,image/jpeg"></label><span>يقرأ المحرّك النغمات والميزان والتكرارات ويضعها في المدرّج لتراجعها.</span></div>
+ <div class="omr"><label class="primary">رفع نوتة من PDF أو صورة<input id="omr" type="file" accept="application/pdf,image/png,image/jpeg"></label>
+ <label>الصفحات<input id="omrPages" placeholder="الكل" inputmode="numeric" maxlength="20"></label>
+ <label>ربع التون في دليل المقام<select id="omrKey"><option value="">بلا تحويل</option><option value="EB">مي وسي نصف بيمول (راست، سيكاه)</option><option value="E">مي نصف بيمول (بياتي، صبا)</option><option value="B">سي نصف بيمول</option></select></label></div>
+ <small>يقرأ المحرّك النغمات والميزان والتكرارات ويضعها في المدرّج لتراجعها. في النوتة العربية يظهر نصف البيمول كبيمول مشطوب، فاختر المقام ليُصحَّح تلقائياً.</small>
  <p id="omrStatus" role="status"></p>
  <div id="scoreScroll" dir="ltr"><div id="staffLine"></div><div id="needle" hidden></div></div>
   <p id="scoreStatus" role="status"></p>
@@ -131,20 +134,31 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const f=e.target.files[0],input=e.target,status=$('omrStatus');input.value=''
  if(!f)return
  if(f.size>20*1024*1024){status.textContent='حجم الملف أكبر من ٢٠ ميغابايت.';return}
- const t0=Date.now(),show=()=>status.textContent='جارٍ قراءة النوتة من «'+f.name+'»… '+Math.round((Date.now()-t0)/1000)+' ثانية. قد تستغرق كل صفحة دقيقة أو أكثر.'
+ const sheets=$('omrPages').value.trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s*[،,]\s*/g,' ')
+ const opts={halfFlat:$('omrKey').value}
+ const t0=Date.now()
+ let step=''
+ const show=()=>status.textContent='جارٍ قراءة النوتة من «'+f.name+'»'+(step&&step!=='all'?' · الصفحة '+step:'')+'… '+Math.round((Date.now()-t0)/1000)+' ثانية. قد تستغرق كل صفحة دقيقة أو أكثر.'
  show();const tick=setInterval(show,1000);input.disabled=true
+ const fail=async r=>{let m='تعذّر التعرّف على النوتة.';try{m=(await r.json()).error||m}catch{}if(r.status===404&&!m.includes('صلاحية')||r.status===405||r.status===501&&!m.includes('غير متاح'))m='قراءة النوتة المصوّرة تعمل من إضافة وتر في هوم أسيستنت فقط.';return Error(m)}
  try{
- const r=await fetch('api/omr',{method:'POST',body:f,headers:{'Content-Type':f.type||'application/octet-stream'}})
- if(!r.ok){
- let m='تعذّر التعرّف على النوتة.'
- try{m=(await r.json()).error||m}catch{}
- if(r.status===404||r.status===405)m='قراءة النوتة المصوّرة تعمل من إضافة وتر في هوم أسيستنت فقط.'
- throw Error(m)
- }
- const imported=await readAnyXML(await r.arrayBuffer())
+ const r=await fetch('api/omr'+(sheets?'?sheets='+encodeURIComponent(sheets):''),{method:'POST',body:f,headers:{'Content-Type':f.type||'application/octet-stream'}})
+ if(r.status!==202)throw await fail(r)
+ const {job}=await r.json()
+ let res
+ for(;;){
+ await new Promise(ok=>setTimeout(ok,3000))
  if(closed)return
- status.textContent=load(imported)+' راجع النغمات واضبط ما يلزم بالضغط عليها في المدرّج.'
- }catch(err){status.textContent=err.message==='Failed to fetch'?'انقطع الاتصال أثناء التحليل. حاول مجدداً.':err.message}
+ res=await fetch('api/omr/'+job,{cache:'no-store'})
+ if(res.status!==202)break
+ try{step=(await res.json()).step||''}catch{}
+ }
+ if(!res.ok)throw await fail(res)
+ const page=res.headers.get('X-Watar-Pages')
+ const imported=await readAnyXML(await res.arrayBuffer(),opts)
+ if(closed)return
+ status.textContent=(page&&page!=='all'?'قُرئت الصفحة '+page+'. ':'')+load(imported)+' راجع النغمات واضبط ما يلزم بالضغط عليها في المدرّج.'
+ }catch(err){status.textContent=err.message==='Failed to fetch'?'انقطع الاتصال. أعد تحميل الصفحة ثم حاول مجدداً.':err.message}
  finally{clearInterval(tick);input.disabled=false}
  }
  $('xml').onchange=async e=>{

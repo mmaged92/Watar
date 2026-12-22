@@ -138,4 +138,4 @@ meter,progress{accent-color:var(--green)}
 .follow g.now rect{fill:var(--accent);fill-opacity:.18}
 .follow g:is(.ok,.slow,.off){fill:currentColor}.follow g.ok{color:#1f9d63}.follow g.slow{color:#d59a1c}.follow g.off{color:#d4462f}
 #fnow{display:block;min-height:28px}
-.omr{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:18px 0 4px}.omr label{position:relative;cursor:pointer;display:inline-block}.omr input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.omr input:disabled{cursor:wait}.omr span{color:var(--muted);font-size:14px}#omrStatus{min-height:1em;margin:4px 0}
+.omr{display:flex;align-items:end;gap:16px 22px;flex-wrap:wrap;margin:18px 0 4px}.omr label.primary{position:relative;cursor:pointer;display:inline-block}.omr label.primary input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.omr label.primary input:disabled{cursor:wait}.omr label:not(.primary){font-size:14px;color:var(--muted)}.omr #omrPages{width:90px}.omr select{min-width:220px}#omrStatus{min-height:1em;margin:4px 0}

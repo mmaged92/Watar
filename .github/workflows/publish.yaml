@@ -41,8 +41,16 @@ jobs:
           curl -fsSL -o /tmp/sample.pdf https://raw.githubusercontent.com/Audiveris/audiveris/5.11.0/data/examples/SchbAvMaSample.pdf
           docker run --rm -d --name watar-omr -v /tmp/watar-data:/data:ro -p 127.0.0.1:18091:8091 watar-test
           for n in {1..15}; do curl -s -o /dev/null http://127.0.0.1:18091/ && break; sleep 1; done
-          code=$(curl -s -o /tmp/out.bin -w '%{http_code}' --max-time 600 --data-binary @/tmp/sample.pdf -H 'Content-Type: application/pdf' http://127.0.0.1:18091/api/omr)
-          docker logs watar-omr | tail -40
+          job=$(curl -s --max-time 60 --data-binary @/tmp/sample.pdf -H 'Content-Type: application/pdf' http://127.0.0.1:18091/api/omr | sed -n 's/.*"job":"\([0-9a-f]*\)".*/\1/p')
+          echo "job $job"
+          test -n "$job"
+          for n in $(seq 1 120); do
+            code=$(curl -s -o /tmp/out.bin -w '%{http_code}' http://127.0.0.1:18091/api/omr/$job)
+            [ "$code" != 202 ] && break
+            sleep 5
+          done
+          docker logs watar-omr | grep -v '^\s*at ' | tail -40
+          docker logs watar-omr | grep -i -E 'tesseract|OCR' | head -5 || true
           docker stop watar-omr
           echo "status $code, $(stat -c %s /tmp/out.bin) bytes"
           test "$code" = 200

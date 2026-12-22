@@ -44,7 +44,7 @@ export function musicXML(notes,beats,bpm){
 }
 // Reads MusicXML from any editor or from sheet recognition. Takes the top line of the first part,
 // expands repeats and voltas, and rounds timing to sixteenths.
-export function readXML(text){
+export function readXML(text,opts={}){
  const doc=new DOMParser().parseFromString(text,'application/xml')
  if(doc.querySelector('parsererror'))throw Error('تعذّرت قراءة ملف ميوزك إكس إم إل.')
  if(doc.documentElement.localName==='score-timewise')throw Error('صيغة ميوزك إكس إم إل الزمنية غير مدعومة. صدّر الملف بالصيغة المعتادة.')
@@ -72,7 +72,7 @@ export function readXML(text){
     bar=q
    }
   }
-  const info={events:[],forward:false,backward:0,ending:null,endingStop:false,implicit:m.getAttribute('implicit')==='yes',len:0}
+  const info={events:[],forward:false,backward:0,ending:null,endingStop:false,implicit:m.getAttribute('implicit')==='yes',len:0,dc:false,fine:false}
   let pos=0,max=0,last=null
   for(const c of m.children){
    const name=c.localName
@@ -89,8 +89,11 @@ export function readXML(text){
     }
    }
    else if(name==='direction'||name==='sound'){
-    const snd=name==='sound'?c:kid(c,'sound')
-    if(snd&&(snd.getAttribute('dacapo')||snd.getAttribute('dalsegno')||snd.getAttribute('tocoda')))warn.add('لم تُنفَّذ علامات العودة للبداية أو الإشارة أو الكودا. تُعزف القطعة كما تظهر مع تكرار الأقواس فقط.')
+    const snd=name==='sound'?c:c.querySelector('sound')
+    const words=[...c.querySelectorAll('words')].map(w=>w.textContent).join(' ')
+    if(snd?.getAttribute('dacapo')==='yes'||/D\.?\s*C\.?(\s|$)|da\s*capo/i.test(words))info.dc=true
+    if(snd?.getAttribute('fine')||/\bfine\b/i.test(words))info.fine=true
+    if(snd&&(snd.getAttribute('dalsegno')||snd.getAttribute('tocoda'))||/segno|coda|D\.?\s*S\./i.test(words))warn.add('لم تُنفَّذ علامات الإشارة أو الكودا. تُعزف القطعة كما تظهر مع التكرارات.')
    }
    else if(name==='note'){
     if(kid(c,'grace')||kid(c,'cue'))continue
@@ -106,7 +109,10 @@ export function readXML(text){
     if(!kid(c,'rest')&&pitch){
      const i='CDEFGAB'.indexOf(pitch.querySelector('step')?.textContent)
      if(i<0)continue
-     p=12*(1+num(pitch,'octave'))+natural[i]+Math.round(2*Number(pitch.querySelector('alter')?.textContent||0))/2
+     let alter=Math.round(2*Number(pitch.querySelector('alter')?.textContent||0))/2
+     // Arabic scores mark half-flats in the key signature with a slashed flat that recognition reads as a flat.
+     if(alter===-1&&opts.halfFlat?.includes(pitch.querySelector('step')?.textContent)&&!kid(c,'accidental')){alter=-0.5;warn.add('حُوّلت بيمولات دليل المقام على '+[...opts.halfFlat].map(x=>({E:'مي',B:'سي',A:'لا',D:'ري'})[x]).join(' و')+' إلى نصف بيمول.')}
+     p=12*(1+num(pitch,'octave'))+natural[i]+alter
     }else if(!kid(c,'rest'))continue
     const tieStart=[...c.querySelectorAll('tie')].some(t=>t.getAttribute('type')==='start')
     const tieStop=[...c.querySelectorAll('tie')].some(t=>t.getAttribute('type')==='stop')
@@ -146,6 +152,19 @@ export function readXML(text){
   if(m.backward){jumps.set(i,0);start=i+1;pass=1}
   else if(m.endingStop){start=i+1;pass=1}
   i++
+ }
+ // D.C. al Fine: back to the start without repeats, up to Fine.
+ const dc=measures.findIndex(m=>m.dc)
+ if(dc>=0){
+  const fine=measures.findIndex(m=>m.fine)
+  const stop=fine>=0&&fine<=dc?fine:dc
+  const later=measures.some(m=>m.ending?.some(n=>n>1))
+  for(let k=0;k<=stop;k++){
+   const m=measures[k]
+   if(later&&m.ending&&m.ending.includes(1)&&!m.ending.some(n=>n>1))continue
+   order.push(m)
+  }
+  warn.add(fine>=0?'نُفّذت العودة للبداية حتى «Fine».':'نُفّذت العودة للبداية.')
  }
  if(measures.some(m=>m.backward))warn.add('فُكّت علامات التكرار والأقواس فأصبحت القطعة متسلسلة كما تُعزف.')
  // Lay out the measures one after another, in sixteenths.
@@ -220,10 +239,10 @@ export async function unzipMXL(bytes){
  return read(root)
 }
 // Accepts .musicxml/.xml text or .mxl bytes.
-export async function readAnyXML(buffer){
+export async function readAnyXML(buffer,opts){
  const u=new Uint8Array(buffer)
  const text=u[0]===0x50&&u[1]===0x4b?await unzipMXL(u):new TextDecoder().decode(u)
- return readXML(text)
+ return readXML(text,opts)
 }
 
 export const glyph=(code,x,y)=>'<text x="'+x+'" y="'+y+'">&#x'+code+';</text>'
