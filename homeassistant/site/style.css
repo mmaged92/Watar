@@ -118,3 +118,17 @@ meter,progress{accent-color:var(--green)}
 #evaluation button{display:block;text-align:right;font-size:14px;border-bottom:1px solid var(--line)}
 #practiceScore summary{font-weight:bold;color:var(--green)}
 #practiceScore .primary{margin:15px 0 6px}
+.staff{overflow-x:auto;margin-block:10px;border-block:1px solid var(--line);background:var(--bg)}
+.staff svg{display:block;font:40px Bravura;fill:currentColor;color:var(--ink)}
+.staff .caption{font:11px Cairo;direction:rtl}
+.staff rect{fill:transparent}
+.staff g[data-l]{cursor:pointer}
+.staff g[data-l]:is(:hover,:focus) rect{fill:var(--green);fill-opacity:.12}
+.tune{margin:12px auto 4px;max-width:420px;display:grid;gap:4px}
+.tune #tnote{font:700 40px/1.2 Cairo;color:#fff}
+.needle{position:relative;height:16px;margin:6px 0}
+.needle span{position:absolute;inset:7px 0 auto;height:2px;background:#ac9258}
+.needle span:after{content:'';position:absolute;left:50%;top:-7px;width:2px;height:16px;background:#ffe3a1}
+.needle i{position:absolute;top:0;inset-inline-start:50%;width:12px;height:16px;margin-inline-start:-6px;border-radius:3px;background:#e98b5d;transition:inset-inline-start .08s}
+.needle i.ok{background:#7fd8bc}
+#ttime{font-size:18px;min-height:27px}#ttime.ok{color:#7fd8bc}#ttime.off{color:#f2a37a}

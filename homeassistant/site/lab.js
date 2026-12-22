@@ -3,6 +3,7 @@ import {fsrs,createEmptyCard} from './fsrs.js'
 const scheduler=fsrs()
 import {label,hz,cents,detect,scales,scoreNotes,phrases} from './music.js'
 import {workspace,closeWorkspace} from './work.js'
+import {scaleStaff} from './notation.js'
 let audio,bus,stream,interval,token=0
 const load=()=>JSON.parse(localStorage.getItem('watarLab')||'{}')
 export const data={a:440,offset:0,length:60,tuning:[36,41,45,50,55,60],results:[],cards:{},songs:[],...load()}
@@ -84,15 +85,16 @@ function academy(){
  const s=scales[scale],seq=current()
  return '<details><summary>قبل أن تعزف · النغمات والأجناس</summary><p>الأوكتاف اثنا عشر نصف تون. نصف البيمول يخفض النغمة ربع تون في التقريب التعليمي. الجنس مجموعة نغمات لها طابع لحني، والقرار مركز الاستقرار. الغمّاز محطة بارزة للانتقال. السير هو طريقة عرض المقام وتطوّر جمله.</p></details>'+
  scaleSel()+sel('transpose','نقل القرار بأنصاف الأتون',Array.from({length:13},(_,i)=>i-6),transpose+6)+
- '<p>جنس الأصل · '+s[3]+' ـ القرار · '+label(seq[0])+'</p><div dir="ltr">'+seq.map((n,i)=>b('tone'+i,label(n))).join('')+'</div><small>المسافات بأرباع التون من اليسار</small><div dir="ltr">'+s[2].slice(1).map((n,i)=>n-s[2][i]).join(' — ')+'</div><p>'+s[4]+'</p>'+
+ '<p>جنس الأصل · '+s[3]+' ـ القرار · '+label(seq[0])+'</p><div dir="ltr">'+seq.map((n,i)=>b('tone'+i,label(n))).join('')+'</div>'+scaleStaff(seq,i=>'tone'+i,label)+'<small>المسافات بأرباع التون من اليسار</small><div dir="ltr">'+s[2].slice(1).map((n,i)=>n-s[2][i]).join(' — ')+'</div><p>'+s[4]+'</p>'+
  b('up','صعود')+b('down','هبوط')+b('phrase','جملة تدريبية')+b('drone','قرار مستمر')+b('stop','إيقاف')+
  sel('compare','قارن من نفس القرار',scaleList,(scale+1)%8)+b('both','استمع للمقارنة')+'<p id="feedback"></p><small>نماذج تعليمية بتقسيم متساوٍ. تختلف الدرجات والسير باختلاف الأداء. النقل يعرض أسماء نغمات تقريبية.</small>'
 }
-const cards=[...scales.map(s=>['اعزف أول أربع درجات من '+s[0],scoreNotes(s).slice(0,4).map(label).join('، ')]),['ما أثر نصف البيمول؟','خفض ربع تون في التقريب التعليمي.'],['ما القرار؟','نغمة الاستقرار الأساسية.'],['كم ربع تون في التون؟','أربعة.'],['كم ذات سن في السوداء؟','اثنتان.']]
+const cardNotes=i=>scoreNotes(scales[i]).slice(0,4)
+const cards=[...scales.map((s,i)=>['اعزف أول أربع درجات من '+s[0],cardNotes(i).map(label).join('، ')]),['ما أثر نصف البيمول؟','خفض ربع تون في التقريب التعليمي.'],['ما القرار؟','نغمة الاستقرار الأساسية.'],['كم ربع تون في التون؟','أربعة.'],['كم ذات سن في السوداء؟','اثنتان.']]
 function review(){
  const all=[...cards,...(data.custom||[])]
  deckIndex=all.findIndex((_,i)=>(data.cards[i]?.due||0)<=Date.now())
- return (deckIndex<0?'<p>أتممت مراجعات اليوم.</p>':'<h2>'+esc(all[deckIndex][0])+'</h2><details><summary>كشف الجواب</summary><p>'+esc(all[deckIndex][1])+'</p>'+['نسيت','صعب','جيد','سهل'].map((n,i)=>b('rate'+i,n)).join('')+'</details>')+'<label>السؤال<input id="q"></label><label>الجواب<input id="a"></label>'+b('custom','إضافة بطاقة')
+ return (deckIndex<0?'<p>أتممت مراجعات اليوم.</p>':'<h2>'+esc(all[deckIndex][0])+'</h2><details><summary>كشف الجواب</summary><p>'+esc(all[deckIndex][1])+'</p>'+(deckIndex<scales.length?scaleStaff(cardNotes(deckIndex),i=>'card'+i,label):'')+['نسيت','صعب','جيد','سهل'].map((n,i)=>b('rate'+i,n)).join('')+'</details>')+'<label>السؤال<input id="q"></label><label>الجواب<input id="a"></label>'+b('custom','إضافة بطاقة')
 }
 function record(skill,ok){
  data.results.push({time:Date.now(),skill,ok});save()
@@ -155,7 +157,7 @@ export function mountLab(){
  save();view()
  }
  el.onclick=e=>{
- const a=e.target.closest('button')?.dataset.l;if(!a)return
+ const a=e.target.closest('[data-l]')?.dataset.l;if(!a)return
  const i=Number(a.match(/\d+$/)?.[0])
  if(a.startsWith('tab')){tab=i;view();return}
  if(a==='stop'){closeLab();if(!tab)meter(null)}
@@ -164,6 +166,7 @@ export function mountLab(){
  if(a==='ref')play([(target<0?69:target)+data.offset/100],2)
  if(a==='addstring'||a==='delstring'){if(a==='addstring'&&data.tuning.length<8)data.tuning.push(60);if(a==='delstring'&&data.tuning.length>1)data.tuning.pop();save();view()}
  if(a.startsWith('tone'))play([current()[i]])
+ if(a.startsWith('card'))play([cardNotes(deckIndex)[i]])
  if(a==='up')play(current())
  if(a==='down')play(current().reverse())
  if(a==='phrase')play(phrases[rand(4)].map(j=>current()[j]))

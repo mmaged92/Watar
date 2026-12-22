@@ -1,4 +1,6 @@
 import {rhythms,hit,clamp,interval,sound} from './beat.js'
+import {label,hz,cents,detect} from './music.js'
+import {matcher} from './follow.js'
 const key='watar-beat', defaults={bpm:80,beats:4,unit:4,sub:1,acc:'annnnnnnnnnnnnnn',volume:60,voice:0,count:0,gap:0,ramp:0,every:4,minutes:0,pattern:'',id:-1}
 let p={...defaults,...JSON.parse(localStorage.getItem(key)||'{}')},saved=JSON.parse(localStorage.getItem(key+'s')||'[]')
 let ctx,bus,loop,frame,k,bar,next,start,queue=[],taps=[],quiz=false
@@ -16,7 +18,9 @@ return `<section id="metro"><h1>المترونوم والإيقاعات</h1>
 <small>نبضة في الدقيقة</small>
 <input aria-label="السرعة" type="range" min="30" max="200" value="${p.bpm}" data-key="bpm">
 <div class="transport">${button('play','▶ ابدأ')}${button('tap','انقر لضبط السرعة')} <b dir="ltr">00:00</b></div>
-<div role="status"></div></div><button hidden data-m="log"></button>
+<div role="status"></div>
+<div class="tune" aria-live="polite"><b id="tnote">—</b><small id="tcents">شغّل التونر واعزف نغمة</small><div class="needle" dir="ltr"><span></span><i></i></div><strong id="ttime"></strong><small id="tstats"></small></div>
+<div class="transport">${button('listen','🎤 تشغيل التونر')}${button('resetstats','تصفير النتائج')}</div></div><button hidden data-m="log"></button>
 <label>الإيقاع<select id="rhythm"><option value="-1">نبض منتظم</option>${rhythms.map(([name,b,u],i)=>'<option value="'+i+'" '+(p.id===i?'selected':'')+'>'+name+' · '+b+'/'+u+'</option>').join('')}<option value="-2" '+(p.id===-2?'selected':'')+'>إيقاع من تأليفي</option></select></label>
 <div class="meter">${select('beats','النبضات',range(16))}${select('unit','وحدة النبض',[2,4,8,16])}${select('sub','التقسيم',[1,2,3,4,6,8])}</div>
 <div id="beats" dir="ltr"></div><small id="tip"></small>
@@ -44,7 +48,7 @@ function status(t){$('[role=status]').textContent=t}
 function tempo(v){
  p.bpm=clamp(Math.round(v),30,200);$('output').textContent=p.bpm;$('[data-key=bpm]').value=p.bpm;save()
 }
-let generation=0,unlogged=0
+let generation=0,unlogged=0,grid=[]
 export function stopBeat(){
  if(loop&&ctx){
  const seconds=Math.max(0,Math.floor(ctx.currentTime-start))
@@ -71,6 +75,7 @@ function schedule(){
  const c=hit(p,k,bar)
  sound(ctx,bus,next,c,p.voice)
  queue.push({time:next,k,bar})
+ if(bar>=0)grid.push(next)
  next+=interval(p.bpm,p.sub)
  if(++k===p.beats*p.sub){k=0;bar++}
  }
@@ -110,7 +115,7 @@ async function play(test=false){
  quiz=answer;return
  }
  $('[data-m=play]').textContent='■ إيقاف'
- queue=[];k=0;bar=-p.count;next=ctx.currentTime+.06;start=next+p.count*p.beats*60/p.bpm
+ queue=[];grid=[];k=0;bar=-p.count;next=ctx.currentTime+.06;start=next+p.count*p.beats*60/p.bpm
  schedule();loop=setInterval(schedule,22);animate()
  }catch{stopBeat();status('تعذّر تشغيل الصوت. تحقّق من إعدادات المتصفح.')}
 }
@@ -168,9 +173,65 @@ export function mount(logTime){
  }
  if(a.startsWith('load')){stopBeat();p={...saved[+a.slice(4)]};sync()}
  if(a==='quiz')play(true)
+ if(a==='listen')return mic?stopMic():listen()
+ if(a==='resetstats'){hits=[];stats()}
  if(a.startsWith('answer'))$('#answers p').textContent=+a.slice(6)===quiz?'صحيح! '+rhythms[quiz][4]:'حاول مرة أخرى'
  }
 }
 window.addEventListener('pagehide',stopBeat)
 
 
+
+// Live tuner on the metronome clock. Each new attack is compared with the nearest click, minus the saved device delay.
+let mic=null,hits=[]
+const lab=()=>JSON.parse(localStorage.getItem('watarLab')||'{}')
+function stopMic(){
+ if(!mic)return
+ mic.node.port.onmessage=null;mic.node.disconnect();mic.stream.getTracks().forEach(t=>t.stop());mic=null
+ const b=$('[data-m=listen]');if(b)b.textContent='🎤 تشغيل التونر'
+}
+function stats(){
+ const el=$('#tstats');if(!el)return
+ if(!hits.length){el.textContent=(loop?'اعزف مع النقر لقياس التوقيت':'شغّل المترونوم لقياس التوقيت أيضاً')+' · تعويض تأخير الجهاز '+(lab().delayMs||0)+' مللي ثانية (عايره من الأدوات ← النوتة ← اعزف معي، واستخدم سماعات)';return}
+ const abs=hits.map(Math.abs)
+ el.textContent=hits.length+' نغمة · متوسط الابتعاد '+Math.round(abs.reduce((a,b)=>a+b)/abs.length)+' مللي ثانية · في الوقت '+Math.round(100*abs.filter(v=>v<=50).length/abs.length)+'٪'
+}
+async function listen(){
+ try{
+  ctx??=new AudioContext();await ctx.resume()
+  if(!ctx.audioWorklet)throw Error()
+  await ctx.audioWorklet.addModule('./listener.js')
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:false})
+  if(!$('#tnote')){stream.getTracks().forEach(t=>t.stop());return}
+  const node=new AudioWorkletNode(ctx,'watar-listener')
+  ctx.createMediaStreamSource(stream).connect(node).connect(ctx.destination)
+  mic={node,stream};$('[data-m=listen]').textContent='■ إيقاف التونر'
+  const {a=440,delayMs=0}=lab(),sample=matcher()
+  let quiet=0
+  stats()
+  node.port.onmessage=({data:{time,samples}})=>{
+   if(!$('#tnote'))return stopMic()
+   let energy=0
+   for(const v of samples)energy+=v*v
+   const rms=Math.sqrt(energy/samples.length),pitch=detect(samples,ctx.sampleRate)
+   if(pitch&&pitch.confidence>.85){
+    quiet=0
+    const n=Math.round((69+12*Math.log2(pitch.f/a))*2)/2,c=cents(pitch.f,hz(n,a))
+    $('#tnote').textContent=label(n)
+    $('#tcents').textContent=(Math.abs(c)<8?'مضبوطة':c>0?'مرتفعة ':'منخفضة ')+(Math.abs(c)<8?'':Math.abs(Math.round(c))+' سنت')+' · '+pitch.f.toFixed(1)+' هرتز'
+    const i=$('.needle i');i.style.insetInlineStart=50+Math.max(-50,Math.min(50,c))+'%';i.className=Math.abs(c)<8?'ok':''
+   }else if(++quiet>12){$('#tnote').textContent='—';$('#tcents').textContent='اعزف نغمة'}
+   const event=sample(time,pitch,rms)
+   if(!event||!loop||!grid.length)return
+   const t=event.time-delayMs/1000
+   grid=grid.filter(g=>g>ctx.currentTime-3)
+   const near=grid.reduce((x,g)=>Math.abs(g-t)<Math.abs(x-t)?g:x,grid[0])
+   const d=Math.round((t-near)*1000),half=interval(p.bpm,p.sub)*500
+   if(Math.abs(d)>half)return
+   hits=[...hits.slice(-199),d]
+   const el=$('#ttime');el.textContent=Math.abs(d)<=40?'في الوقت':(d<0?'مبكّر ':'متأخّر ')+Math.abs(d)+' مللي ثانية';el.className=Math.abs(d)<=40?'ok':'off'
+   stats()
+  }
+ }catch{stopMic();$('#tcents').textContent='تعذّر فتح الميكروفون. تحقّق من الإذن والاتصال الآمن (HTTPS).'}
+}
+window.addEventListener('pagehide',stopMic)

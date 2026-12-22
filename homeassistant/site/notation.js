@@ -72,3 +72,43 @@ export function readXML(text){
  if(!notes.length||notes.length>1500)throw Error('اختر لحناً بين نغمة واحدة و١٥٠٠ نغمة.')
  return {notes,beats:beats||4,bpm:Number(doc.querySelector('sound[tempo]')?.getAttribute('tempo'))}
 }
+
+export const glyph=(code,x,y)=>'<text x="'+x+'" y="'+y+'">&#x'+code+';</text>'
+export const line=(x,y,X,Y)=>'<path d="M'+x+' '+y+'L'+X+' '+Y+'" stroke="currentColor"/>'
+export function mark({p,d},x,natural){
+ const len=base(d)
+ const dot=(x,y)=>dotted(d)?glyph('E1E7',x,y):''
+ if(p===null)return glyph(({16:'E4E3',8:'E4E4',4:'E4E5',2:'E4E6',1:'E4E7'})[len],x-5,len===16?82:92)+dot(x+11,87)
+ const s=spelling(p),y=122-s.line*5
+ const up=y>92
+ let out=''
+ for(let i=122;i<=y;i+=10)out+=line(x-11,i,x+11,i)
+ for(let i=62;i>=y;i-=10)out+=line(x-11,i,x+11,i)
+ const alt={'-1':'E260','-0.5':'E280','0':'E261','0.5':'E282','1':'E262'}[s.alter]
+ if(s.alter||natural)out+=glyph(alt,x-20,y)
+ out+=glyph(len===16?'E0A2':len===8?'E0A3':'E0A4',x-6,y)
+ if(len!==16){
+ const sx=x+(up?5.5:-5.5),sy=y+(up?-34:34)
+ out+=line(sx,y,sx,sy)
+ if(len<=2)out+=glyph(len===2?(up?'E240':'E241'):(up?'E242':'E243'),sx,sy)
+ }
+ out+=dot(x+15,y-(s.line%2?0:5)) 
+ return out
+}
+// A scale or short phrase as whole notes on a treble staff. act(i) adds a data-l attribute so lab buttons can play each note.
+export function scaleStaff(pitches,act,caption){
+ let x=70,svg=glyph('E050',6,102)
+ const seen=new Map()
+ for(const [i,p] of pitches.entries()){
+  const s=spelling(p)
+  const natural=s.alter===0&&seen.has(s.line)&&seen.get(s.line)!==0
+  seen.set(s.line,s.alter)
+  if(s.alter||natural)x+=12
+  const name=caption?caption(p):''
+  svg+='<g'+(act?' data-l="'+act(i)+'" tabindex="0" role="button" aria-label="'+name+'"':'')+'><rect x="'+(x-30)+'" y="34" width="60" height="152" rx="4"/>'+mark({p,d:16},x,natural)+(name?'<text class="caption" text-anchor="middle" x="'+x+'" y="178">'+name+'</text>':'')+'</g>'
+  x+=72
+ }
+ const size=x+10
+ const lines=Array.from({length:5},(_,i)=>line(0,72+i*10,size,72+i*10)).join('')
+ return '<div class="staff" dir="ltr"><svg viewBox="0 30 '+size+' 160" width="'+size+'" height="160" xmlns="http://www.w3.org/2000/svg">'+lines+svg+'</svg></div>'
+}

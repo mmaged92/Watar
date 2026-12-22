@@ -3,31 +3,7 @@ import {midiFile,readMidi} from './midi.js'
 import {label,hz} from './music.js'
 import {sound} from './beat.js'
 import {sheet} from './sheet.js'
-import {values,base,dotted,spelling,timeline,musicXML,readXML} from './notation.js'
-const glyph=(code,x,y)=>'<text x="'+x+'" y="'+y+'">&#x'+code+';</text>'
-const line=(x,y,X,Y)=>'<path d="M'+x+' '+y+'L'+X+' '+Y+'" stroke="currentColor"/>'
-function mark({p,d},x,natural){
- const len=base(d)
- const dot=(x,y)=>dotted(d)?glyph('E1E7',x,y):''
- if(p===null)return glyph(({16:'E4E3',8:'E4E4',4:'E4E5',2:'E4E6',1:'E4E7'})[len],x-5,len===16?82:92)+dot(x+11,87)
- const s=spelling(p),y=122-s.line*5
- const up=y>92
- let out=''
- for(let i=122;i<=y;i+=10)out+=line(x-11,i,x+11,i)
- for(let i=62;i>=y;i-=10)out+=line(x-11,i,x+11,i)
- const alt={'-1':'E260','-0.5':'E280','0':'E261','0.5':'E282','1':'E262'}[s.alter]
- if(s.alter||natural)out+=glyph(alt,x-20,y)
- out+=glyph(len===16?'E0A2':len===8?'E0A3':'E0A4',x-6,y)
- if(len!==16){
- const sx=x+(up?5.5:-5.5),sy=y+(up?-34:34)
- out+=line(sx,y,sx,sy)
- if(len<=2)out+=glyph(len===2?(up?'E240':'E241'):(up?'E242':'E243'),sx,sy)
- }
- out+=dot(x+15,y-(s.line%2?0:5))
-
-
- return out
-}
+import {values,base,dotted,spelling,timeline,musicXML,readXML,glyph,line,mark} from './notation.js'
 const options=(arr,v)=>arr.map(([n,t])=>'<option value="'+n+'" '+(n===v?'selected':'')+'>'+t+'</option>').join('')
 const lengths=['مستديرة','بيضاء منقوطة','بيضاء','سوداء منقوطة','سوداء','ذات سن منقوطة','ذات سن','ذات سنّين']
 export function editor(el,data,save,bpm,tempo,inputFactory){
