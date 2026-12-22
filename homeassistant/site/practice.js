@@ -8,6 +8,14 @@ import {archiveScore,openScore,halfFlatOptions} from './omr.js'
 const KEY='watar-practice'
 const p={bpm:80,beats:4,sub:1,rhythm:-1,count:1,volume:70,halfFlat:'',loop:true,autoRec:false,...JSON.parse(localStorage.getItem(KEY)||'{}')}
 const save=()=>localStorage.setItem(KEY,JSON.stringify(p))
+const clickLevel=()=>p.muted?0:p.volume/100
+function updateVolume(){
+ const mute=$('[data-x=mute]')
+ mute.setAttribute('aria-pressed',String(!!p.muted))
+ mute.textContent=p.muted?'🔇 تشغيل الصوت':'🔊 كتم'
+ if(bus)bus.gain.value=clickLevel()
+ save()
+}
 const lab=()=>JSON.parse(localStorage.getItem('watarLab')||'{}')
 const $=s=>document.querySelector('#practice '+s)
 const subs=[[1,'♩','نبضة'],[2,'♫','ثنائي'],[3,'³','ثلاثي'],[4,'♬','رباعي'],[5,'5','خماسي'],[6,'6','سداسي']]
@@ -38,7 +46,7 @@ export function studio(){
  <details><summary>الميزان والصوت</summary><div class="pchips" id="pmeter">${meters.map(b=>'<button data-meter="'+b+'">'+b+'/4</button>').join('')}</div><label class="pvol">الصوت<input type="range" min="0" max="100" value="${p.volume}" id="pvol"></label><div class="pchips" id="psub">${subs.map(([n,s,t])=>'<button data-sub="'+n+'" title="'+t+'">'+s+'</button>').join('')}</div>
  <label class="prhythm">الإيقاع<select id="prhythm"><option value="-1">نبض منتظم</option>${rhythms.map(([n,b,u],i)=>'<option value="'+i+'">'+n+' · '+b+'/'+u+'</option>').join('')}</select></label>
  </details><div class="pdots" id="pdots" dir="ltr"></div>
- <div class="prow"><button class="pbig" data-x="play">▶ المترونوم</button><button data-x="tap">انقر للسرعة</button></div>
+ <div class="prow"><button class="pbig" data-x="play">▶ المترونوم</button><button data-x="mute" title="كتم صوت المترونوم" aria-pressed="${!!p.muted}">${p.muted?'🔇 تشغيل الصوت':'🔊 كتم'}</button><button data-x="tap">انقر للسرعة</button></div>
  
 </div>
 </div><div class="pgrid">
@@ -135,7 +143,7 @@ async function play(along=false){
    follow={notes:score.notes.slice(seekStart),offset:seekStart};layout();pass=-1;done={};results=[]
    if(p.autoRec&&!recorder)startRec()
   }
-  bus=ctx.createGain();bus.gain.value=p.volume/100;bus.connect(ctx.destination)
+  bus=ctx.createGain();bus.gain.value=clickLevel();bus.connect(ctx.destination)
   queue=[];k=0;bar=along?-p.count:0;next=ctx.currentTime+.08
   start=next+(along?p.count*p.beats*60/p.bpm:0);playedFrom=Date.now()
   schedule();loop=setInterval(schedule,25);cancelAnimationFrame(frame);animate()
@@ -367,7 +375,7 @@ export function mount(log){
    return
   }
   if(e.target.id==='ptempo')tempo(+e.target.value)
-  if(e.target.id==='pvol'){p.volume=+e.target.value;save();if(bus)bus.gain.value=p.volume/100}
+  if(e.target.id==='pvol'){p.volume=+e.target.value;p.muted=false;updateVolume()}
  }
  el.onchange=e=>{
   const t=e.target
@@ -397,6 +405,7 @@ export function mount(log){
   }
   const b=e.target.closest('button');if(!b)return
   const a=b.dataset.x
+  if(a==='mute'){p.muted=!p.muted;updateVolume()}
   if(a==='expand'){
    const open=el.classList.toggle('expanded')
    b.setAttribute('aria-expanded',String(open))

@@ -1,4 +1,4 @@
-const version='watar-33'
+const version='watar-34'
 self.oninstall=e=>e.waitUntil(caches.open(version).then(c=>c.addAll(['./','index.html','style.css','cairo.css','tile.svg','studio.png','app.js','studio.js','beat.js','lab.js','fsrs.js','coach.js','work.js','sheet.js','bravura.css','editor.js','listener.js','follow.js','practice.js','omr.js','midi.js','notation.js','pdf.js','pdf.worker.js','music.js','model.js','manifest.webmanifest','192.png','512.png'])).then(()=>self.skipWaiting()))
 self.onactivate=e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('watar-')&&k!==version).map(k=>caches.delete(k)))))
 // Uploads and other non-GET requests go straight to the network from here; some browsers fail them when left unhandled.
