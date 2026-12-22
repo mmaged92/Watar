@@ -112,3 +112,21 @@ export function scaleStaff(pitches,act,caption){
  const lines=Array.from({length:5},(_,i)=>line(0,72+i*10,size,72+i*10)).join('')
  return '<div class="staff" dir="ltr"><svg viewBox="0 30 '+size+' 160" width="'+size+'" height="160" xmlns="http://www.w3.org/2000/svg">'+lines+svg+'</svg></div>'
 }
+// A melody on one line with bar lines. Each group carries data-i with the note index so a follower can colour it.
+export function lineStaff(notes,beats){
+ const {parts}=timeline(notes,beats)
+ let x=96,svg=glyph('E050',6,102)+'<text class="sig" x="54" y="89">'+beats+'</text><text class="sig" x="54" y="110">4</text>'
+ const seen=new Map()
+ for(const part of parts){
+  if(part.t%(beats*4)===0){seen.clear();if(part.t){svg+=line(x-16,72,x-16,112);x+=10}}
+  const s=part.p===null?null:spelling(part.p)
+  const natural=s&&s.alter===0&&seen.has(s.line)&&seen.get(s.line)!==0
+  if(s)seen.set(s.line,s.alter)
+  if(s&&(s.alter||natural))x+=12
+  svg+='<g data-i="'+part.index+'"><rect x="'+(x-24)+'" y="34" width="48" height="120" rx="4"/>'+mark(part,x,natural)+'</g>'
+  x+=34+part.d*4
+ }
+ const size=x+10
+ const lines=Array.from({length:5},(_,i)=>line(0,72+i*10,size,72+i*10)).join('')
+ return '<svg viewBox="0 30 '+size+' 130" width="'+size+'" height="130" xmlns="http://www.w3.org/2000/svg">'+lines+svg+line(size-2,72,size-2,112)+'</svg>'
+}

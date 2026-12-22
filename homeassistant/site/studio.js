@@ -1,5 +1,6 @@
 import {rhythms,hit,clamp,interval,sound} from './beat.js'
-import {label,hz,cents,detect} from './music.js'
+import {label,hz,cents,detect,scales,scoreNotes} from './music.js'
+import {lineStaff} from './notation.js'
 import {matcher} from './follow.js'
 const key='watar-beat', defaults={bpm:80,beats:4,unit:4,sub:1,acc:'annnnnnnnnnnnnnn',volume:60,voice:0,count:0,gap:0,ramp:0,every:4,minutes:0,pattern:'',id:-1}
 let p={...defaults,...JSON.parse(localStorage.getItem(key)||'{}')},saved=JSON.parse(localStorage.getItem(key+'s')||'[]')
@@ -20,7 +21,9 @@ return `<section id="metro"><h1>المترونوم والإيقاعات</h1>
 <div class="transport">${button('play','▶ ابدأ')}${button('tap','انقر لضبط السرعة')} <b dir="ltr">00:00</b></div>
 <div role="status"></div>
 <div class="tune" aria-live="polite"><b id="tnote">—</b><small id="tcents">شغّل التونر واعزف نغمة</small><div class="needle" dir="ltr"><span></span><i></i></div><strong id="ttime"></strong><small id="tstats"></small></div>
-<div class="transport">${button('listen','🎤 تشغيل التونر')}${button('resetstats','تصفير النتائج')}</div></div><button hidden data-m="log"></button>
+<div class="transport">${button('listen','🎤 تشغيل التونر')}${button('resetstats','تصفير النتائج')}</div></div>
+<div class="follow"><label>اتبع النوتة أثناء العزف<select id="follow"><option value="-1">بدون نوتة</option><option value="0">نوتتي المحفوظة (الأدوات ← النوتة)</option>${scales.map((s,i)=>'<option value="'+(i+1)+'">سلّم '+s[0]+' صعوداً وهبوطاً</option>').join('')}</select></label>
+<div class="staff" id="fstaff" dir="ltr" hidden></div><strong id="fnow"></strong><small id="fsum"></small></div><button hidden data-m="log"></button>
 <label>الإيقاع<select id="rhythm"><option value="-1">نبض منتظم</option>${rhythms.map(([name,b,u],i)=>'<option value="'+i+'" '+(p.id===i?'selected':'')+'>'+name+' · '+b+'/'+u+'</option>').join('')}<option value="-2" '+(p.id===-2?'selected':'')+'>إيقاع من تأليفي</option></select></label>
 <div class="meter">${select('beats','النبضات',range(16))}${select('unit','وحدة النبض',[2,4,8,16])}${select('sub','التقسيم',[1,2,3,4,6,8])}</div>
 <div id="beats" dir="ltr"></div><small id="tip"></small>
@@ -93,6 +96,7 @@ function animate(){
  }
  status(e.bar<0?'عدّ تمهيدي':(p.gap&&e.bar%(p.gap+1)===p.gap?'صمت · ':'')+'المازورة '+(e.bar+1)+' · النبضة '+(1+Math.floor(e.k/p.sub))+' · التقسيم '+(1+e.k%p.sub))
  }
+ followFrame(t)
  const s=Math.max(0,Math.floor(t-start))
  $('.transport b').textContent=[Math.floor(s/60),s%60].map(x=>String(x).padStart(2,'0')).join(':')
  if(p.minutes&&s>=p.minutes*60){stopBeat();status('اكتمل التدريب');return}
@@ -115,7 +119,7 @@ async function play(test=false){
  quiz=answer;return
  }
  $('[data-m=play]').textContent='■ إيقاف'
- queue=[];grid=[];k=0;bar=-p.count;next=ctx.currentTime+.06;start=next+p.count*p.beats*60/p.bpm
+ pass=-1;queue=[];grid=[];k=0;bar=-p.count;next=ctx.currentTime+.06;start=next+p.count*p.beats*60/p.bpm
  schedule();loop=setInterval(schedule,22);animate()
  }catch{stopBeat();status('تعذّر تشغيل الصوت. تحقّق من إعدادات المتصفح.')}
 }
@@ -137,7 +141,7 @@ export function mount(logTime){
  p.id=+t.value
  if(p.id>=0){const [,b,u,pattern]=rhythms[p.id];Object.assign(p,{beats:b,unit:u,pattern,sub:pattern.length/b})}
  else p.pattern=p.id===-2?'D'+'-'.repeat(p.beats*p.sub-1):''
- }else if(key){
+ }else if(t.id==='follow'){setFollow(+t.value)}else if(key){
  p[key]=+t.value
  if(p.pattern&&['beats','sub','unit'].includes(key)){p.id=-2;p.pattern=p.pattern.padEnd(p.beats*p.sub,'-').slice(0,p.beats*p.sub)}
  }
@@ -192,7 +196,7 @@ function stopMic(){
 }
 function stats(){
  const el=$('#tstats');if(!el)return
- if(!hits.length){el.textContent=(loop?'اعزف مع النقر لقياس التوقيت':'شغّل المترونوم لقياس التوقيت أيضاً')+' · تعويض تأخير الجهاز '+(lab().delayMs||0)+' مللي ثانية (عايره من الأدوات ← النوتة ← اعزف معي، واستخدم سماعات)';return}
+ if(!hits.length){el.textContent=(loop?'اعزف مع النقر لقياس التوقيت':'شغّل المترونوم لقياس التوقيت أيضاً')+' · تعويض التأخير '+(lab().delayMs||'40 (افتراضي للتحليل)')+' مللي ثانية (عايره من الأدوات ← النوتة ← اعزف معي، واستخدم سماعات)';return}
  const abs=hits.map(Math.abs)
  el.textContent=hits.length+' نغمة · متوسط الابتعاد '+Math.round(abs.reduce((a,b)=>a+b)/abs.length)+' مللي ثانية · في الوقت '+Math.round(100*abs.filter(v=>v<=50).length/abs.length)+'٪'
 }
@@ -223,7 +227,8 @@ async function listen(){
    }else if(++quiet>12){$('#tnote').textContent='—';$('#tcents').textContent='اعزف نغمة'}
    const event=sample(time,pitch,rms)
    if(!event||!loop||!grid.length)return
-   const t=event.time-delayMs/1000
+   const t=event.time-(delayMs||40)/1000
+   followHit(t,event.f,a)
    grid=grid.filter(g=>g>ctx.currentTime-3)
    const near=grid.reduce((x,g)=>Math.abs(g-t)<Math.abs(x-t)?g:x,grid[0])
    const d=Math.round((t-near)*1000),half=interval(p.bpm,p.sub)*500
@@ -235,3 +240,60 @@ async function listen(){
  }catch{stopMic();$('#tcents').textContent='تعذّر فتح الميكروفون. تحقّق من الإذن والاتصال الآمن (HTTPS).'}
 }
 window.addEventListener('pagehide',stopMic)
+
+// Follow a written melody against the metronome clock: cursor, expected note, and a grade for each attack.
+let follow=null,pass=-1,shown=-1,done={}
+const sixteenth=()=>60/p.bpm*p.unit/16
+function setFollow(v){
+ follow=null;const el=$('#fstaff');el.hidden=true;$('#fnow').textContent='';$('#fsum').textContent=''
+ if(v<0)return
+ let notes,beats=4
+ if(v===0){const d=lab();notes=d.staff?.notes||(d.score||[]).map(p=>({p,d:4}));beats=d.staff?.beats||4}
+ else{const up=scoreNotes(scales[v-1]);notes=[...up,...up.slice(0,-1).reverse()].map(p=>({p,d:4}));notes.at(-1).d=8}
+ if(!notes?.length){$('#fnow').textContent='لا توجد نوتة محفوظة بعد. أضف نغمات من الأدوات ← النوتة.';return}
+ try{el.innerHTML=lineStaff(notes,beats)}catch{$('#fnow').textContent='تعذّر رسم هذه النوتة.';return}
+ el.hidden=false;follow={notes};p.beats=beats;p.unit=4;p.pattern='';p.id=-1;p.acc=('a'+'n'.repeat(15)).slice(0,16);p.count=Math.max(p.count,1);save()
+ $('#fnow').textContent='اضغط ابدأ. يبدأ المؤشر بعد العدّ التمهيدي.'
+}
+function layout(){
+ const u=sixteenth();let t=0
+ follow.items=follow.notes.map(({p:n,d},i)=>{const e={i,p:n,start:t,len:d*u};t+=d*u;return e})
+ follow.total=t
+}
+function finishPass(){
+ const pitched=follow.items.filter(e=>e.p!==null),right=pitched.filter(e=>done[e.i]==='ok'||done[e.i]==='slow').length,missed=pitched.filter(e=>!done[e.i]).length
+ $('#fsum').textContent='الجولة '+(pass+1)+' · نغمات صحيحة '+right+' من '+pitched.length+' · فائتة '+missed
+}
+function followFrame(t){
+ if(!follow||!loop)return
+ if(pass<0){layout();done={};shown=-1}
+ const rel=t-start;if(rel<0)return
+ const round=Math.floor(rel/follow.total)
+ if(round!==pass){
+  if(pass>=0)finishPass()
+  pass=round;done={};$('#fstaff').querySelectorAll('g').forEach(g=>g.classList.remove('ok','off','slow','now'))
+ }
+ const pos=rel-round*follow.total,e=follow.items.findLast(x=>x.start<=pos)
+ if(!e||e.i===shown)return
+ shown=e.i
+ const box=$('#fstaff')
+ box.querySelectorAll('g.now').forEach(g=>g.classList.remove('now'))
+ const g=box.querySelectorAll('g[data-i="'+e.i+'"]');g.forEach(x=>x.classList.add('now'))
+ if(g[0]){const r=g[0].getBBox();box.scrollLeft=Math.max(0,r.x-box.clientWidth/3)}
+ if(!done[e.i])$('#fnow').textContent=e.p===null?'سكتة':'المطلوب الآن: '+label(e.p)
+}
+function followHit(t,f,a){
+ if(!follow?.items||!loop)return
+ const rel=t-start;if(rel<-.3)return
+ const pos=rel-Math.max(0,pass)*follow.total
+ let best=null
+ for(const e of follow.items)if(e.p!==null&&(!best||Math.abs(e.start-pos)<Math.abs(best.start-pos)))best=e
+ if(!best||Math.abs(best.start-pos)>Math.max(.12,Math.min(.35,best.len/2)))return
+ const c=Math.round(cents(f,hz(best.p,a))),d=Math.round((pos-best.start)*1000)
+ const grade=Math.abs(c)>30?'off':Math.abs(d)>80?'slow':'ok'
+ if(done[best.i]==='ok')return
+ done[best.i]=grade
+ $('#fstaff').querySelectorAll('g[data-i="'+best.i+'"]').forEach(g=>{g.classList.remove('ok','off','slow');g.classList.add(grade)})
+ const heard=label(Math.round((69+12*Math.log2(f/a))*2)/2)
+ $('#fnow').textContent=(grade==='off'?'✗ ':'✓ ')+'المطلوب '+label(best.p)+' · عزفت '+heard+(Math.abs(c)>8?' ('+(c>0?'+':'')+c+' سنت)':'')+' · '+(Math.abs(d)<=40?'في الوقت':(d<0?'مبكّر ':'متأخّر ')+Math.abs(d)+' مللي ثانية')
+}

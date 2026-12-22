@@ -132,3 +132,9 @@ meter,progress{accent-color:var(--green)}
 .needle i{position:absolute;top:0;inset-inline-start:50%;width:12px;height:16px;margin-inline-start:-6px;border-radius:3px;background:#e98b5d;transition:inset-inline-start .08s}
 .needle i.ok{background:#7fd8bc}
 #ttime{font-size:18px;min-height:27px}#ttime.ok{color:#7fd8bc}#ttime.off{color:#f2a37a}
+.follow{margin:14px 0}
+.follow .staff{background:var(--bg)}
+.follow .staff .sig{font:bold 22px Georgia;text-anchor:middle}
+.follow g.now rect{fill:var(--accent);fill-opacity:.18}
+.follow g:is(.ok,.slow,.off){fill:currentColor}.follow g.ok{color:#1f9d63}.follow g.slow{color:#d59a1c}.follow g.off{color:#d4462f}
+#fnow{display:block;min-height:28px}
