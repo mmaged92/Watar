@@ -1,7 +1,11 @@
 // One unit is a sixteenth. Pitch is a MIDI note number with half-step fractions.
 export const values=[16,12,8,6,4,3,2,1]
 const natural=[0,2,4,5,7,9,11]
-export function spelling(p){
+export function spelling(p,acc){
+ if(Number.isFinite(acc)&&Math.abs(acc)<=2){
+  const root=p-acc,i=natural.indexOf(root%12),octave=Math.floor(root/12)-1
+  if(i>=0)return {letter:'CDEFGAB'[i],octave,alter:acc,line:i+7*(octave-4)}
+ }
  const chroma=p%12
  const i=[0,0,0,1,1,1,2,2,2,2,3,3,3,4,4,4,5,5,5,5,6,6,6,6][chroma*2]
  return {letter:'CDEFGAB'[i],octave:Math.floor(p/12)-1,alter:chroma-natural[i],line:i+7*(Math.floor(p/12)-5)}
@@ -9,12 +13,12 @@ export function spelling(p){
 export function timeline(notes,beats){
  let t=0
  const parts=[],bars=beats*4
- notes.forEach(({p,d},index)=>{
+ notes.forEach(({p,d,acc},index)=>{
  let left=d
  while(left>0){
  const span=values.find(v=>v<=left&&v<=bars-t%bars)
  if(!span)throw Error('Unsupported duration')
- parts.push({p,d:span,index,t,begin:left===d,end:span===left,bar:Math.floor(t/bars)})
+ parts.push({p,d:span,acc,index,t,begin:left===d,end:span===left,bar:Math.floor(t/bars)})
  t+=span;left-=span
  }
  })
@@ -25,18 +29,25 @@ export const dotted=d=>[3,6,12].includes(d)
 export const base=d=>dotted(d)?d*2/3:d
 export function musicXML(notes,beats,bpm){
  const {parts}=timeline(notes,beats)
+ const active=new Map()
  let xml='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Watar</part-name></score-part></part-list><part id="P1">'
- for(const {p,d,bar,t,begin,end} of parts){
+ for(const {p,d,bar,t,begin,end,acc} of parts){
+ if(t%(beats*4)===0)active.clear()
  if(t%(beats*4)===0)xml+=(t?'</measure>':'')+'<measure number="'+(bar+1)+'">'
  if(!t)xml+='<attributes><divisions>4</divisions><time><beats>'+beats+'</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><sound tempo="'+bpm+'"/>'
  xml+='<note>'
  if(p===null)xml+='<rest/>'
  else{
- const {letter,alter,octave}=spelling(p)
+ const {letter,alter,octave}=spelling(p,acc)
  xml+='<pitch><step>'+letter+'</step><alter>'+alter+'</alter><octave>'+octave+'</octave></pitch>'
  }
  const ties=p===null?[]:[...(!begin?['stop']:[]),...(!end?['start']:[])]
  xml+='<duration>'+d+'</duration>'+ties.map(t=>'<tie type="'+t+'"/>').join('')+'<type>'+type[base(d)]+'</type>'+(dotted(d)?'<dot/>':'')
+ if(p!==null&&begin){
+  const {alter:a,line}=spelling(p,acc)
+  if(a||acc===0||active.get(line))xml+='<accidental>'+accNames[a]+'</accidental>'
+  active.set(line,a)
+ }
  if(ties.length)xml+='<notations>'+ties.map(t=>'<tied type="'+t+'"/>').join('')+'</notations>'
  xml+='</note>'
  }
@@ -52,16 +63,31 @@ export function readXML(text,opts={}){
  const parts=doc.querySelectorAll('score-partwise > part')
  if(!parts.length)throw Error('No parts found.')
  const warn=new Set()
+ if(opts.locate){
+  const {signs,keys}=opts.locate(parts[0])
+  opts={...opts,signs,keys}
+  if(signs.size||keys.size)warn.add('Quarter-tone signs detected: '+(signs.size+keys.size)+' · Check them on the staff.')
+  else warn.add('No quarter-tone signs confirmed. Check the score.')
+ }
  if(parts.length>1)warn.add('Used only the first of '+parts.length+' parts.')
  const kid=(el,name)=>[...el.children].find(c=>c.localName===name)
  const num=(el,name)=>Number(el?.querySelector(name)?.textContent)
  const first=[...parts[0].querySelectorAll('note')].find(n=>!kid(n,'grace')&&!kid(n,'cue')&&!kid(n,'rest'))
  const voice=first?.querySelector('voice')?.textContent||'1'
  let div=1,meter=null,bar=null
- const measures=[]
+ const measures=[],keyAcc=new Map()
  for(const m of parts[0].querySelectorAll(':scope > measure')){
   const att=kid(m,'attributes')
   if(att){
+   const key=kid(att,'key')
+   if(key){
+    keyAcc.clear()
+    const shifts=key.querySelectorAll('key-alter')
+    key.querySelectorAll('key-step').forEach((n,i)=>{
+     const a=Number(shifts[i]?.textContent)
+     if(Number.isFinite(a))keyAcc.set(n.textContent.trim(),a)
+    })
+   }
    if(kid(att,'divisions'))div=num(att,'divisions')||div
    const time=kid(att,'time')
    if(time&&kid(time,'beats')){
@@ -73,7 +99,7 @@ export function readXML(text,opts={}){
    }
   }
   const info={events:[],forward:false,backward:0,ending:null,endingStop:false,implicit:m.getAttribute('implicit')==='yes',len:0,dc:false,fine:false}
-  const marked=new Set()
+  const marked=new Map()
   let pos=0,max=0,last=null
   for(const c of m.children){
    const name=c.localName
@@ -105,28 +131,32 @@ export function readXML(text,opts={}){
     if(!chord)pos+=dur
     max=Math.max(max,pos)
     if(v!==voice){if(!chord)last={start};continue}
-    let p=null
+    let p=null,acc
     const pitch=kid(c,'pitch')
     if(!kid(c,'rest')&&pitch){
      const i='CDEFGAB'.indexOf(pitch.querySelector('step')?.textContent)
      if(i<0)continue
      let alter=Math.round(2*Number(pitch.querySelector('alter')?.textContent||0))/2
-     // Arabic scores mark half-flats in the key signature with a slashed flat that recognition reads as a flat.
-     // Arabic scores put a slashed flat (half-flat) in the key signature; recognition reads it as a flat or misses it.
-     // With a maqam chosen, that letter becomes half-flat unless this bar wrote its own accidental for it.
      const step=pitch.querySelector('step')?.textContent,where=step+num(pitch,'octave')
-     if(kid(c,'accidental'))marked.add(where)
+     const sign=kid(c,'accidental'),written=readSign(sign),scan=opts.signs?.get(c)
+     if(scan!=null||written!=null||sign){
+      alter=scan??(!Number.isInteger(alter)&&Number.isInteger(written)?alter:written??alter)
+      marked.set(where,alter)
+     }else if(marked.has(where)&&(!pitch.querySelector('alter')||opts.signs?.size&&Number.isInteger(alter)&&!Number.isInteger(marked.get(where))))alter=marked.get(where)
+     else if(!pitch.querySelector('alter')&&keyAcc.has(step))alter=keyAcc.get(step)
+     else if(!marked.has(where)&&opts.keys?.has(step)&&Number.isInteger(alter))alter=opts.keys.get(step)
      else if((alter===-1||alter===0)&&opts.halfFlat?.includes(step)&&!marked.has(where)){alter=-0.5;warn.add('Key signature corrected: '+[...opts.halfFlat].map(x=>({E:'E',B:'B',A:'A',D:'D'})[x]).join(' and')+' half-flat.')}
      p=12*(1+num(pitch,'octave'))+natural[i]+alter
+     if(alter||sign)acc=alter
     }else if(!kid(c,'rest'))continue
     const tieStart=[...c.querySelectorAll('tie')].some(t=>t.getAttribute('type')==='start')
     const tieStop=[...c.querySelectorAll('tie')].some(t=>t.getAttribute('type')==='stop')
     if(chord&&last?.event){
-     if(p!==null&&(last.event.p===null||p>last.event.p)){last.event.p=p}
+     if(p!==null&&(last.event.p===null||p>last.event.p)){last.event.p=p;last.event.acc=acc}
      if(chord)warn.add('Simultaneous notes (chords) reduced to the highest note.')
      continue
     }
-    const event={p,a:start/div*4,b:(start+dur)/div*4,tieStart,tieStop}
+    const event={p,acc,a:start/div*4,b:(start+dur)/div*4,tieStart,tieStop}
     info.events.push(event)
     last={start,event}
    }
@@ -175,11 +205,11 @@ export function readXML(text,opts={}){
  // Lay out the measures one after another, in sixteenths.
  const notes=[]
  let t=0,tied=false
- const push=(p,a,b)=>{
+ const push=(p,a,b,acc)=>{
   const d=Math.round(b)-Math.round(a)
   if(d<=0)return
   if(p===null&&notes.at(-1)?.p===null)notes.at(-1).d+=d
-  else notes.push({p,d})
+  else notes.push(acc==null?{p,d}:{p,d,acc})
  }
  order.forEach((m,k)=>{
   const len=Math.max(m.len,k===0||m.implicit?0:m.bar)
@@ -190,7 +220,7 @@ export function readXML(text,opts={}){
    if(tied&&e.tieStop&&e.p!==null&&notes.at(-1)?.p===e.p){
     const d=Math.round(t+e.b)-Math.round(t+e.a)
     if(d>0)notes.at(-1).d+=d
-   }else push(e.p,t+e.a,t+e.b)
+   }else push(e.p,t+e.a,t+e.b,e.acc)
    tied=e.tieStart
    cursor=Math.max(cursor,e.b)
   }
@@ -252,17 +282,41 @@ export async function readAnyXML(buffer,opts){
 
 export const glyph=(code,x,y)=>'<text x="'+x+'" y="'+y+'">&#x'+code+';</text>'
 export const line=(x,y,X,Y)=>'<path d="M'+x+' '+y+'L'+X+' '+Y+'" stroke="currentColor"/>'
-export function mark({p,d},x,natural){
+const accNames={'-2':'flat-flat','-1.5':'three-quarters-flat','-1':'flat','-0.5':'quarter-flat',0:'natural',0.5:'quarter-sharp',1:'sharp',1.5:'three-quarters-sharp',2:'double-sharp'}
+function readSign(el){
+ if(!el)return
+ const name=el.textContent.trim(),font=el.getAttribute('smufl')||''
+ if(/(Half|QuarterTone)Flat/i.test(font)||name==='slash-flat'||name==='flat-up'||name==='natural-down')return -.5
+ if(/(Half|QuarterTone)Sharp/i.test(font)||name==='slash-quarter-sharp'||name==='sharp-down'||name==='natural-up')return .5
+ for(const [value,s] of Object.entries(accNames))if(s===name)return Number(value)
+}
+// Coordinates use ten units per staff space, relative to the pitch line.
+export function quarterPath(a){
+ return a<0?'M-3 -17V5Q7 -1 3 -4Q0 -6 -3 -1M-6 -9L5 -12':'M0 -13V13M-5 -4L5 -7M-5 7L5 4'
+}
+export function signIcon(a){
+ return '<svg aria-hidden="true" class="quarterSign" viewBox="-7 -18 14 33"><path d="'+quarterPath(a)+'" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>'
+}
+export function writtenLabel(p,acc,compact=false){
+ const {letter,alter,octave}=spelling(p,acc)
+ const name=['C','D','E','F','G','A','B']['CDEFGAB'.indexOf(letter)]
+ const sign={'-2':'♭♭','-1.5':'♭↓','-1':'♭',0:'',1:'♯',1.5:'♯↑',2:'𝄪'}[alter]
+ if(compact)return '<bdi dir="ltr">'+name+(sign??signIcon(alter))+'</bdi>'
+ const a=alter<0?'half-flat':'نصف دييز'
+ return name+(sign??(document.documentElement.lang==='en'?(alter<0?' half-flat':' half-sharp'):' '+a))+' '+octave
+}
+export function mark({p,d,acc},x,natural){
  const len=base(d)
  const dot=(x,y)=>dotted(d)?glyph('E1E7',x,y):''
  if(p===null)return glyph(({16:'E4E3',8:'E4E4',4:'E4E5',2:'E4E6',1:'E4E7'})[len],x-5,len===16?82:92)+dot(x+11,87)
- const s=spelling(p),y=122-s.line*5
+ const s=spelling(p,acc),y=122-s.line*5
  const up=y>92
  let out=''
  for(let i=122;i<=y;i+=10)out+=line(x-11,i,x+11,i)
  for(let i=62;i>=y;i-=10)out+=line(x-11,i,x+11,i)
- const alt={'-1':'E260','-0.5':'E280','0':'E261','0.5':'E282','1':'E262'}[s.alter]
- if(s.alter||natural)out+=glyph(alt,x-20,y)
+ const alt={'-2':'E264','-1.5':'E281','-1':'E260','0':'E261','1':'E262','1.5':'E283','2':'E263'}[s.alter]
+ if(Math.abs(s.alter)===.5)out+='<path transform="translate('+(x-15)+' '+y+')" d="'+quarterPath(s.alter)+'" stroke="currentColor" stroke-width="1.45" fill="none"/>'
+ else if(s.alter||natural||acc===0)out+=glyph(alt,x-20,y)
  out+=glyph(len===16?'E0A2':len===8?'E0A3':'E0A4',x-6,y)
  if(len!==16){
  const sx=x+(up?5.5:-5.5),sy=y+(up?-34:34)
@@ -273,16 +327,16 @@ export function mark({p,d},x,natural){
  return out
 }
 // A scale or short phrase as whole notes on a treble staff. act(i) adds a data-l attribute so lab buttons can play each note.
-export function scaleStaff(pitches,act,caption){
+export function scaleStaff(pitches,act,caption,accs=[]){
  let x=70,svg=glyph('E050',6,102)
  const seen=new Map()
  for(const [i,p] of pitches.entries()){
-  const s=spelling(p)
+  const acc=accs[i],s=spelling(p,acc)
   const natural=s.alter===0&&seen.has(s.line)&&seen.get(s.line)!==0
   seen.set(s.line,s.alter)
   if(s.alter||natural)x+=12
-  const name=caption?caption(p):''
-  svg+='<g'+(act?' data-l="'+act(i)+'" tabindex="0" role="button" aria-label="'+name+'"':'')+'><rect x="'+(x-30)+'" y="34" width="60" height="152" rx="4"/>'+mark({p,d:16},x,natural)+(name?'<text class="caption" text-anchor="middle" x="'+x+'" y="178">'+name+'</text>':'')+'</g>'
+  const name=caption?caption(p,acc):''
+  svg+='<g'+(act?' data-l="'+act(i)+'" tabindex="0" role="button" aria-label="'+name+'"':'')+'><rect x="'+(x-30)+'" y="34" width="60" height="152" rx="4"/>'+mark({p,d:16,acc},x,natural)+(name?'<text class="caption" text-anchor="middle" x="'+x+'" y="178">'+name+'</text>':'')+'</g>'
   x+=72
  }
  const size=x+10
@@ -296,7 +350,7 @@ export function lineStaff(notes,beats){
  const seen=new Map()
  for(const part of parts){
   if(part.t%(beats*4)===0){seen.clear();if(part.t){svg+=line(x-16,72,x-16,112);x+=10}}
-  const s=part.p===null?null:spelling(part.p)
+  const s=part.p===null?null:spelling(part.p,part.acc)
   const natural=s&&s.alter===0&&seen.has(s.line)&&seen.get(s.line)!==0
   if(s)seen.set(s.line,s.alter)
   if(s&&(s.alter||natural))x+=12

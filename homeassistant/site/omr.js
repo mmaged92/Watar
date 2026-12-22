@@ -1,6 +1,7 @@
 // Sheet recognition client: sends a PDF or image to the add-on, polls the job, returns parsed notes.
 import {readAnyXML} from './notation.js'
 import {readMidi} from './midi.js'
+import {scanFile,locateSigns} from './scan.js'
 
 const arabicDigits=s=>s.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d))
 
@@ -46,7 +47,12 @@ export async function recognize(file,opts={}){
   }
   if(!res.ok)throw await failure(res)
   const page=res.headers.get('X-Watar-Pages')
-  const score=await readAnyXML(await res.arrayBuffer(),{halfFlat:opts.halfFlat})
+  const buf=await res.arrayBuffer()
+  let rows=[]
+  if(opts.halfFlat!=='off'){
+   try{rows=await scanFile(file,page||pages,opts.cancelled)}catch{ /* Keep the original OMR result available for manual correction. */ }
+  }
+  const score=await readAnyXML(buf,{halfFlat:opts.halfFlat==='off'?'':opts.halfFlat,locate:opts.halfFlat==='off'?null:part=>locateSigns(part,rows)})
   return {...score,page:page&&page!=='all'?page:''}
  }catch(err){
   if(err.message==='Failed to fetch')throw Error('انقطع الاتصال. أعد تحميل الصفحة ثم حاول مجدداً.')
@@ -63,7 +69,7 @@ export async function openScore(file,opts={}){
  return readAnyXML(buf,{halfFlat:opts.halfFlat})
 }
 
-export const halfFlatOptions='<option value="">بلا تحويل</option><option value="EB">مي وسي نصف بيمول (راست، سيكاه)</option><option value="E">مي نصف بيمول (بياتي، صبا)</option><option value="B">سي نصف بيمول</option>'
+export const halfFlatOptions='<option value="">كشف تلقائي</option><option value="off">بلا تحويل</option><option value="EB">مي وسي نصف بيمول (راست، سيكاه)</option><option value="E">مي نصف بيمول (بياتي، صبا)</option><option value="B">سي نصف بيمول</option>'
 
 // Preserve the current arrangement before starting another one.
 export function archiveScore(score){

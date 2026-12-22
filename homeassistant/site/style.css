@@ -385,3 +385,7 @@ html:lang(en) .pmetro .prow{flex-wrap:wrap}
 .maq .ajnas strong{display:block;color:var(--ink);font-size:17px}
 .maq .ajnas small{color:var(--ink);font-size:14px}
 .maq .ajnas button:last-child{background:color-mix(in srgb,var(--accent) 7%,var(--bg));color:var(--accent)}
+.quarterSign{width:.72em;height:1.65em;vertical-align:middle;display:inline-block;overflow:visible}
+.quarterRow button{flex:1;padding:6px 2px;border:1px solid var(--line);border-radius:10px}
+.quarterRow button[aria-pressed=true]{background:var(--green);color:var(--bg)}
+.maqKeys button{white-space:nowrap}

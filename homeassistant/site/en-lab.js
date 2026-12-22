@@ -3,7 +3,7 @@ import {fsrs,createEmptyCard} from './fsrs.js'
 const scheduler=fsrs()
 import {label,hz,cents,detect,scales,scoreNotes,phrases} from './en-music.js'
 import {workspace,closeWorkspace} from './en-work.js'
-import {scaleStaff} from './en-notation.js'
+import {scaleStaff,writtenLabel,spelling} from './en-notation.js'
 let audio,bus,stream,interval,token=0
 const load=()=>JSON.parse(localStorage.getItem('watarLab')||'{}')
 export const data={a:440,offset:0,length:60,tuning:[36,41,45,50,55,60],results:[],cards:{},songs:[],...load()}
@@ -82,6 +82,14 @@ function meter(result){
 const scaleList=scales.map(s=>s[0])
 const scaleSel=()=>sel('scale','Maqam',scaleList,scale)
 const current=()=>scoreNotes(scales[scale],scales[scale][1]+transpose)
+function scaleAcc(seq){
+ const root=spelling(seq[0]).line
+ return seq.map((p,i)=>{
+  const line=root+i
+  const a=p-(60+12*Math.floor(line/7)+[0,2,4,5,7,9,11][(line+70)%7])
+  return Math.abs(a)<=2&&a!==0?a:undefined
+ })
+}
 const motifs=[[0,1,2,1,0],[0,1,2,3,1,0],[0,1,2,3,2,1,0],[3,2,1,0],[0,2,4,3,2,1,0],[0,2,4,2,0],[0,1,2,3,2,0],[0,1,2,1,0]]
 // Zero-based ranges for the displayed variants. Saba overlaps Hijaz on F and G-flat.
 const ajnas=[
@@ -109,14 +117,13 @@ function academy(){
  const stars=scaleList.filter((_,i)=>saved[i]).length
  const head='<div class="maq"><div class="maqModes">'+modes+'</div>'
  if(maqMode===2)return head+'<div class="maqQuiz"><h2>'+'Which maqam?'+'</h2>'+b('ask','▶ '+'Listen')+'<div id="maqChoices"></div><p id="maqStatus" role="status"></p></div></div>'
- const [halfSharp,halfFlat,flat,sharp]=['نصف دييز','half-flat','بيمول','دييز']
- const short=n=>label(n).replace(/ -?\d+$/,'').replace(' '+halfSharp,'↑').replace(' '+halfFlat,'↓').replace(' '+flat,'♭').replace(' '+sharp,'♯')
- const keys=seq.map((n,i)=>'<button data-l="tone'+i+'" aria-label="'+label(n)+'">'+short(n)+'</button>').join('')
+ const accs=scaleAcc(seq)
+ const keys=seq.map((n,i)=>'<button data-l="tone'+i+'" aria-label="'+writtenLabel(n,accs[i])+'">'+writtenLabel(n,accs[i],true)+'</button>').join('')
  const groups=Object.entries(jinsParts()).map(([action,[title,name,steps]])=>
-  b(action,'<strong>'+title+'</strong><span>▶ '+name+'</span><small dir="ltr">'+steps.map(i=>'<bdi>'+short(seq[i])+'</bdi>').join(' · ')+'</small>')).join('')
+  b(action,'<strong>'+title+'</strong><span>▶ '+name+'</span><small dir="ltr">'+steps.map(i=>writtenLabel(seq[i],accs[i],true)).join(' · ')+'</small>')).join('')
  return head+'<div class="maqSelect">'+scaleSel()+'<span id="maqStars">★ '+stars+' / 8</span></div>'+
  '<div class="maqActions">'+(maqMode?b('example','▶ Listen and repeat'):b('up','▶ Scale')+b('example','Practice phrase')+'<label class="integration"><input type="checkbox" id="maqLoop">Loop</label>')+b('stop','Stop')+'</div>'+
- scaleStaff(seq,i=>'tone'+i,label)+'<div class="maqSteps" dir="ltr" aria-label="Intervals in whole tones">'+scales[scale][2].slice(1).map((q,i)=>'<span>'+intervalLabel(q-scales[scale][2][i])+'</span>').join('')+'</div><div class="maqKeys" dir="ltr">'+keys+'</div>'+
+ scaleStaff(seq,i=>'tone'+i,writtenLabel,accs)+'<div class="maqSteps" dir="ltr" aria-label="Intervals in whole tones">'+scales[scale][2].slice(1).map((q,i)=>'<span>'+intervalLabel(q-scales[scale][2][i])+'</span>').join('')+'</div><div class="maqKeys" dir="ltr">'+keys+'</div>'+
  (maqMode?'':'<div class="ajnas">'+groups+'</div>')+
  '<p role="status" id="maqStatus">'+(maqMode?'Listen, then repeat the phrase on the keys.':scales[scale][4])+'</p>'+
  '<details><summary>'+'Maqam details and comparison'+'</summary>'+maqDetails()+'</details></div>'
@@ -163,7 +170,7 @@ function maqAction(a,i){
     status.textContent=maqMode?'Your turn'+' · 0 / '+steps.length:scales[scale][4]
     return
    }
-   const j=steps[k++];highlight(j);status.textContent=label(seq[j])+' · '+k+' / '+steps.length
+   const j=steps[k++];highlight(j);status.textContent=writtenLabel(seq[j],scaleAcc(seq)[j])+' · '+k+' / '+steps.length
    maqTimer=setTimeout(advance,step*1000)
   }
   maqTimer=setTimeout(advance,50)
@@ -171,10 +178,10 @@ function maqAction(a,i){
  }
  if(a.startsWith('tone')){
   highlight(i);play([seq[i]]);maqTimer=setTimeout(()=>highlight(),450)
-  if(!maqMode){status.textContent=label(seq[i]);return true}
+  if(!maqMode){status.textContent=writtenLabel(seq[i],scaleAcc(seq)[i]);return true}
   if(echoIndex<0||echoIndex===pattern.length)echoIndex=0
   if(i!==pattern[echoIndex]){
-   status.textContent='Try key'+' · '+label(seq[pattern[echoIndex]])
+   status.textContent='Try key'+' · '+writtenLabel(seq[pattern[echoIndex]],scaleAcc(seq)[pattern[echoIndex]])
   }else if(++echoIndex===pattern.length){
    const saved=JSON.parse(localStorage.getItem('watarMaqamat')||'{}')
    saved[scale]=true;localStorage.setItem('watarMaqamat',JSON.stringify(saved))
@@ -194,11 +201,11 @@ function maqDetails(){
  sel('compare','Compare on the same tonic',scaleList,(scale+1)%8)+b('both','Listen and compare')+'<p id="feedback"></p><small>Equal-step teaching examples. Pitch and phrasing vary by performance. Transposed note names are approximate.</small>'
 }
 const cardNotes=i=>scoreNotes(scales[i]).slice(0,4)
-const cards=[...scales.map((s,i)=>['Play the first four degrees of '+s[0],cardNotes(i).map(label).join(', ')]),['What does a half-flat do?','Lowers pitch by a quarter tone in this model.'],['What is the tonic?','The main note of resolution.'],['How many quarter tones in a whole tone?','Four.'],['How many eighth notes in a quarter note?','Two.']]
+const cards=[...scales.map((s,i)=>['Play the first four degrees of '+s[0],cardNotes(i).map((p,j,seq)=>writtenLabel(p,scaleAcc(seq)[j])).join(', ')]),['What does a half-flat do?','Lowers pitch by a quarter tone in this model.'],['What is the tonic?','The main note of resolution.'],['How many quarter tones in a whole tone?','Four.'],['How many eighth notes in a quarter note?','Two.']]
 function review(){
  const all=[...cards,...(data.custom||[])]
  deckIndex=all.findIndex((_,i)=>(data.cards[i]?.due||0)<=Date.now())
- return (deckIndex<0?'<p>Daily review complete.</p>':'<h2>'+esc(all[deckIndex][0])+'</h2><details><summary>Show answer</summary><p>'+esc(all[deckIndex][1])+'</p>'+(deckIndex<scales.length?scaleStaff(cardNotes(deckIndex),i=>'card'+i,label):'')+['Forgot','Difficult','Good','Easy'].map((n,i)=>b('rate'+i,n)).join('')+'</details>')+'<label>Question<input id="q"></label><label>Answer<input id="a"></label>'+b('custom','Add card')
+ return (deckIndex<0?'<p>Daily review complete.</p>':'<h2>'+esc(all[deckIndex][0])+'</h2><details><summary>Show answer</summary><p>'+esc(all[deckIndex][1])+'</p>'+(deckIndex<scales.length?scaleStaff(cardNotes(deckIndex),i=>'card'+i,writtenLabel,scaleAcc(cardNotes(deckIndex))):'')+['Forgot','Difficult','Good','Easy'].map((n,i)=>b('rate'+i,n)).join('')+'</details>')+'<label>Question<input id="q"></label><label>Answer<input id="a"></label>'+b('custom','Add card')
 }
 function record(skill,ok){
  data.results.push({time:Date.now(),skill,ok});save()

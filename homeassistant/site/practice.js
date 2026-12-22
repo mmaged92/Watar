@@ -1,7 +1,7 @@
 // One practice screen: tuner, metronome, a score to follow, and recording, sharing one audio clock and one microphone.
 import {rhythms,clamp,sound} from './beat.js'
 import {label,hz,cents,detect} from './music.js'
-import {lineStaff} from './notation.js'
+import {lineStaff,writtenLabel} from './notation.js'
 import {matcher} from './follow.js'
 import {archiveScore,openScore,halfFlatOptions} from './omr.js'
 
@@ -243,7 +243,7 @@ function saveScore(s){
 function layout(){
  const u=60/p.bpm/4
  let t=0
- follow.items=follow.notes.map(({p:n,d},i)=>{const e={i:i+follow.offset,p:n,start:t,len:d*u};t+=d*u;return e})
+ follow.items=follow.notes.map(({p:n,d,acc},i)=>{const e={acc,i:i+follow.offset,p:n,start:t,len:d*u};t+=d*u;return e})
  follow.total=t
 }
 function finishPass(){
@@ -270,7 +270,7 @@ function followFrame(t){
  box.querySelectorAll('g.now').forEach(g=>g.classList.remove('now'))
  const g=box.querySelectorAll('g[data-i="'+e.i+'"]');g.forEach(x=>x.classList.add('now'))
  if(g[0]){const r=g[0].getBBox();box.scrollLeft=Math.max(0,r.x-box.clientWidth/3)}
- if(!done[e.i])$('#pnow').textContent=e.p===null?'سكتة':'الآن: '+label(e.p)
+ if(!done[e.i])$('#pnow').textContent=e.p===null?'سكتة':'الآن: '+writtenLabel(e.p,e.acc)
 }
 function followHit(t,f,a){
  if(!follow?.items)return
@@ -285,7 +285,7 @@ function followHit(t,f,a){
  done[best.i]=grade
  $('#pstaff').querySelectorAll('g[data-i="'+best.i+'"]').forEach(g=>{g.classList.remove('ok','off','slow');g.classList.add(grade)})
  const heard=label(Math.round((69+12*Math.log2(f/a))*2)/2)
- $('#pnow').textContent=(grade==='off'?'✗ المطلوب '+label(best.p)+' · عزفت '+heard:'✓ '+label(best.p))+(Math.abs(c)>8&&grade!=='off'?' ('+(c>0?'+':'')+c+' سنت)':'')+' · '+(Math.abs(d)<=40?'في الوقت':(d<0?'مبكّر ':'متأخّر ')+Math.abs(d)+' م.ث')
+ $('#pnow').textContent=(grade==='off'?'✗ المطلوب '+writtenLabel(best.p,best.acc)+' · عزفت '+heard:'✓ '+writtenLabel(best.p,best.acc))+(Math.abs(c)>8&&grade!=='off'?' ('+(c>0?'+':'')+c+' سنت)':'')+' · '+(Math.abs(d)<=40?'في الوقت':(d<0?'مبكّر ':'متأخّر ')+Math.abs(d)+' م.ث')
 }
 async function upload(file){
  const generation=visit
@@ -371,7 +371,7 @@ export function mount(log){
    const g=box.querySelector('g[data-i="'+i+'"]')
    if(g){g.classList.add('now');box.scrollLeft=Math.max(0,g.getBBox().x-box.clientWidth/3)}
    const pitch=score.notes[i].p
-   $('#pnow').textContent='ابدأ من هنا · '+(pitch===null?'سكتة':label(pitch))
+   $('#pnow').textContent='ابدأ من هنا · '+(pitch===null?'سكتة':writtenLabel(pitch,score.notes[i].acc))
    return
   }
   if(e.target.id==='ptempo')tempo(+e.target.value)

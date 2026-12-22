@@ -1,6 +1,7 @@
 import {follower} from './follow.js'
 import {midiFile,readMidi} from './midi.js'
-import {label,hz} from './music.js'
+import {hz} from './music.js'
+import {signIcon,writtenLabel} from './notation.js'
 import {sound} from './beat.js'
 import {sheet} from './sheet.js'
 import {archiveScore,recognize,halfFlatOptions} from './omr.js'
@@ -10,12 +11,12 @@ const lengths=['مستديرة','بيضاء منقوطة','بيضاء','سودا
 export function editor(el,data,save,bpm,tempo,inputFactory){
  const $=s=>el.querySelector('#'+s)
  const score=data.staff??={notes:(data.score||[]).map(p=>({p,d:4})),beats:4,bpm:80}
- const pitches=Array.from({length:97},(_,i)=>[36+i/2,label(36+i/2)])
+ const pitches=Array.from({length:97},(_,i)=>[36+i/2,writtenLabel(36+i/2)])
  el.insertAdjacentHTML('beforeend',`<div class="scoreTop"><div class="meter">${bpm}<label>الميزان<select id="beatsScore">${options(Array.from({length:16},(_,i)=>[i+1,(i+1)+'/4']),score.beats)}</select></label></div>
  <div class="omr"><button id="newScore">＋ نوتة جديدة</button><label class="primary">رفع نوتة PDF<input id="omr" type="file" accept="application/pdf,image/png,image/jpeg"></label>
  </div></div><details class="importOptions"><summary>خيارات الرفع</summary><div class="meter"><label>الصفحات<input id="omrPages" placeholder="الكل" inputmode="numeric" maxlength="20"></label>
  <label>ربع التون في دليل المقام<select id="omrKey">${halfFlatOptions}</select></label></div>
- <small>يقرأ المحرّك النغمات والميزان والتكرارات ويضعها في المدرّج لتراجعها. في النوتة العربية يظهر نصف البيمول كبيمول مشطوب، فاختر المقام ليُصحَّح تلقائياً.</small></details>
+ <small>يفحص المدرّج بحثاً عن نصف بيمول ونصف دييز. راجع العلامات بعد الرفع واضغط على أي نغمة لتصحيحها.</small></details>
  <p id="omrStatus" role="status"></p>
  <div id="scoreScroll" dir="ltr"><div id="staffLine"></div><div id="needle" hidden></div></div>
 <div class="noteSeek" dir="ltr"><input type="range" min="1" value="1" id="seek" aria-label="موضع النغمة"><output for="seek" id="seekCount"></output></div>
@@ -25,6 +26,11 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  <div class="fixRow"><button id="lower">خفض ¼</button>
  <select id="fixPitch" aria-label="النغمة الصحيحة">${options([['r','سكتة'],...pitches],60)}</select>
  <button id="raise">رفع ¼</button></div>
+ <div class="fixRow quarterRow">
+ <button id="halfFlat">${signIcon(-.5)} نصف بيمول</button>
+ <button id="restoreNatural">♮ طبيعي</button>
+ <button id="halfSharp">${signIcon(.5)} نصف دييز</button>
+ </div>
  <label>القيمة الزمنية<select id="duration"></select></label>
  <div class="fixRow"><button id="previewFix">استماع</button><button id="applyFix" class="primary">حفظ التصحيح</button><button id="undoFix">تراجع</button></div>
  <div class="fixRow"><button id="append">＋ إضافة للنهاية</button><button id="beforeNote">إدراج قبل</button><button id="afterNote">إدراج بعد</button><button id="remove">حذف</button></div>
@@ -101,7 +107,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  if(part.t)svg+=line(width-18,72,width-18,112)
  width+=10
  }
- const tone=part.p===null?null:spelling(part.p)
+ const tone=part.p===null?null:spelling(part.p,part.acc)
  const natural=tone&&tone.alter===0&&alterations.get(tone.line)
  if(tone)alterations.set(tone.line,tone.alter)
  if(previous&&(previous.p%1||part.p%1))width+=12
@@ -112,7 +118,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  svg+='<path d="M'+left+' '+y+'Q'+((left+right)/2)+' '+(y+(tone.line<6?13:-13))+' '+right+' '+y+'" fill="none" stroke="currentColor" stroke-width="1.4"/>'
  }
  previous=part
- const caption=part.p===null?'سكتة':label(part.p)
+ const caption=part.p===null?'سكتة':writtenLabel(part.p,part.acc)
  svg+='<g data-idx="'+part.index+'" tabindex="0" role="button" aria-label="'+caption+'"><rect x="'+(width-24)+'" y="8" width="49" height="222" rx="4"/>'+mark(part,width,natural)+'<text class="caption" text-anchor="middle" x="'+width+'" y="248">'+caption+'</text></g>'
  width+=(caption.length>8?84:55)+part.d*2
  }
@@ -158,19 +164,37 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  if(part)scroll(part.x)
  }
  const draftPitch=()=>$('fixPitch').value==='r'?null:Number($('fixPitch').value)
+ let draftAcc
+ const buttons=[['halfFlat',-.5],['restoreNatural',0],['halfSharp',.5]]
+ for(const [id,acc] of buttons)$(id).onclick=()=>{
+  const p=draftPitch()
+  if(p===null)return
+  $('fixPitch').value=p-spelling(p,draftAcc).alter+acc
+  draftAcc=acc
+  updateFix()
+ }
  function updateFix(){
   const value=draftPitch()
+  for(const option of $('fixPitch').options){
+   if(option.value!=='r')option.textContent=writtenLabel(+option.value,option.selected?draftAcc:undefined)
+  }
   $('lower').disabled=value===null||value<=36
   $('raise').disabled=value===null||value>=84
   $('previewFix').disabled=value===null
   const n=score.notes[selected]
-  $('applyFix').disabled=!n||(value===n.p&&+$('duration').value===n.d)
-  $('fixResult').textContent=''
+  for(const [id,acc] of buttons){
+   const a=value===null?null:spelling(value,draftAcc).alter
+   $(id).disabled=value===null||value-a+acc<36||value-a+acc>84
+   $(id).setAttribute('aria-pressed',String(a===acc))
+  }
+  $('applyFix').disabled=!n||(value===n.p&&draftAcc===n.acc&&+$('duration').value===n.d)
+  $('fixResult').textContent=value===null?'':writtenLabel(value,draftAcc)
  }
  function showFix(){
   const n=score.notes[selected]
   $('fixPanel').hidden=false
-  $('fixTitle').textContent=!n?'أضف أول نغمة':'النغمة '+(selected+1)+' · '+(n.p===null?'سكتة':label(n.p))
+  draftAcc=n?.acc
+  $('fixTitle').textContent=!n?'أضف أول نغمة':'النغمة '+(selected+1)+' · '+(n.p===null?'سكتة':writtenLabel(n.p,n.acc))
   $('fixPitch').value=n?(n.p??'r'):60
   const d=n?.d??4
   const list=values.map((v,i)=>[v,lengths[i]+' · '+v+'/16'])
@@ -182,9 +206,11 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  }
  $('correct').onclick=()=>{stop();pdf.stop();showFix()}
  $('cancelFix').onclick=()=>{$('fixPanel').hidden=true;stop()}
- $('duration').onchange=$('fixPitch').onchange=updateFix
+ $('duration').onchange=updateFix
+ $('fixPitch').onchange=()=>{draftAcc=undefined;updateFix()}
  for(const [id,delta] of [['lower',-.5],['raise',.5]])$(id).onclick=()=>{
   $('fixPitch').value=draftPitch()+delta
+  draftAcc=undefined
   updateFix()
  }
  $('previewFix').onclick=async()=>{
@@ -205,7 +231,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  $('applyFix').onclick=()=>{
   const pitch=draftPitch()
   snapshot()
-  score.notes[selected]={...score.notes[selected],p:pitch,d:+$('duration').value}
+  score.notes[selected]={...score.notes[selected],p:pitch,d:+$('duration').value,acc:draftAcc}
   commit();select(selected)
   $('fixResult').textContent='حُفظ التصحيح. اختر نغمة أخرى أو أغلق اللوحة.'
  }
@@ -215,7 +241,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  $('beatsScore').onchange=()=>{snapshot();score.beats=+$('beatsScore').value;commit()}
  $('tempo').onchange=()=>{stop();pdf.stop();score.bpm=tempo();$('tempo').value=score.bpm;save()}
  for(const id of ['append','beforeNote','afterNote','remove'])$(id).onclick=()=>{
-  const note={p:draftPitch(),d:+$('duration').value}
+  const note={p:draftPitch(),d:+$('duration').value,acc:draftAcc}
   snapshot()
   if(id==='remove'){
    score.notes.splice(selected,1)
