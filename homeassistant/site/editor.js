@@ -65,19 +65,38 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const actions=$('run').parentElement
  actions.before($('rangePlay'),$('fromNote'))
  $('seek').parentElement.after(actions)
- actions.insertAdjacentHTML('beforebegin','<div class="scoreTiming">'+delayControl('scoreDelay')+'<label class="integration"><input type="checkbox" id="scoreMetro"> المترونوم</label><span id="scorePulse" dir="ltr"></span></div>')
+ actions.insertAdjacentHTML('beforebegin','<div class="scoreTiming">'+delayControl('scoreDelay')+'<label class="integration"><input type="checkbox" id="scoreMetro"> المترونوم</label><label class="clickVolume">صوت المترونوم<input type="range" min="0" max="100" id="clickVolume" dir="ltr"><output for="clickVolume" id="clickPercent" dir="ltr"></output></label></div><div id="scorePulse" dir="ltr" aria-hidden="true"></div>')
  const metro=$('scoreMetro'),pulse=$('scorePulse')
+ const volume=$('clickVolume')
+ volume.value=localStorage.getItem('watar-click-volume')??'75'
+ const clickGain=()=>metro.checked?volume.valueAsNumber/100:0
+ function updateClick(){
+  $('clickPercent').textContent=volume.value+'%'
+  if(clickBus)clickBus.gain.setTargetAtTime(clickGain(),clickBus.context.currentTime,.004)
+ }
+ volume.oninput=()=>{
+  localStorage.setItem('watar-click-volume',volume.value)
+  updateClick()
+ }
  let clickBus=null
  metro.checked=localStorage.getItem('watar-score-click')!=='0'
+ updateClick()
  metro.onchange=()=>{
   localStorage.setItem('watar-score-click',metro.checked?'1':'0')
-  if(clickBus)clickBus.gain.setTargetAtTime(metro.checked?1:0,clickBus.context.currentTime,.004)
+  updateClick()
  }
  $('scoreDelay').onchange=()=>saveDelay($('scoreDelay'))
- function pulseAt(beat){
-  if(pulse.dataset.beat===String(beat))return
-  pulse.dataset.beat=beat
-  Array.from(pulse.children).forEach((dot,i)=>dot.classList.toggle('active',i===beat))
+ function pulseAt(beat,cycle=beat){
+  if(pulse.dataset.beat===String(cycle))return
+  pulse.dataset.beat=cycle
+  const active=pulse.children[beat]
+  pulse.querySelector('.active')?.classList.remove('active')
+  if(active){
+   active.classList.add('active')
+   if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    active.animate([{filter:'brightness(1.65)'},{filter:'brightness(1)'}],{duration:190,easing:'ease-out'})
+   }
+  }
  }
  $('halt').insertAdjacentHTML('afterend','<button type="button" id="scoreMute" title="كتم صوت النوتة"></button>')
  let output=null,muted=localStorage.getItem('watar-score-muted')==='1'
@@ -364,7 +383,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  mix.gain.value=muted?0:1
  mix.connect(ctx.destination)
  const clicks=clickBus=ctx.createGain()
- clicks.gain.value=metro.checked?1:0
+ clicks.gain.value=clickGain()
  clicks.connect(ctx.destination)
  const review=practice?await mic.open(ctx,index,endIndex,15/tempo(),timed):null
  if(audio!==ctx||practice==='wait'||(timed&&!review))return
@@ -411,7 +430,10 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  if(delay&&ctx.currentTime<ready){
   $('scoreStatus').textContent='استعدّ · '+Math.ceil(ready-ctx.currentTime)+' ث'
  }else{
- if(lead)pulseAt(Math.floor((ctx.currentTime-ready)/(4*unit))%score.beats)
+ if(lead&&ctx.currentTime>=ready){
+  const countBeat=Math.floor((ctx.currentTime-ready)/(4*unit))
+  pulseAt(countBeat%score.beats,'lead'+countBeat)
+ }
  $('scoreStatus').textContent=lead?'استعدّ · '+Math.min(lead,Math.ceil((start-ctx.currentTime)/(4*unit))):'استعدّ'
  }
  frame=requestAnimationFrame(move);return
@@ -424,7 +446,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  frame=requestAnimationFrame(move);return
  }
  const tick=origin+now%span
- pulseAt(Math.floor(tick/4)%score.beats)
+ pulseAt(Math.floor(tick/4)%score.beats,Math.floor(now/span)+'/'+Math.floor(tick/4))
  if(parts[pos].t>tick)pos=0
  while(pos+1<parts.length&&parts[pos+1].t<=tick)pos++
  const p=parts[pos],x=p.x+((parts[pos+1]?.x??p.x+26)-p.x)*(tick-p.t)/p.d
