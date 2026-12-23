@@ -63,6 +63,12 @@ export const summary=items=>{
  return {total:items.length,heard:heard.length,correct:heard.filter(x=>x.grade==='good').length,
  error:offsets.length?Math.round(offsets.reduce((s,x)=>s+Math.abs(x.ms),0)/offsets.length):null}
 }
+export function ratings(rows){
+ const heard=rows.filter(r=>Number.isFinite(r.ms))
+ if(!heard.length)return null
+ const percentage=fn=>Math.round(100*heard.filter(fn).length/rows.length)
+ return {pitch:percentage(r=>r.grade==='good'),timing:percentage(r=>Math.abs(r.ms)<=80),missed:rows.length-heard.length}
+}
 export function describe(s){
  return 'Pitch match: '+s.correct+' of '+s.heard+' detected · uncertain: '+(s.total-s.heard)+(s.error===null?'':' · Mean absolute timing error: '+s.error+' ms')
 }
@@ -88,14 +94,29 @@ export function follower(el,data,save,score,scroll,getParts,stop,inputFactory){
  $('needle').hidden=false;$('needle').style.left=part.x+'px';scroll(part.x,target.index)
  $('scoreStatus').textContent='Play '+label(target.p)+' · '+hz(target.p,data.a).toFixed(1)+' Hz'
  }
- function finish(results){
+ function finish(results,again=false){
  const stats=summary(results)
- stop()
+ if(!again)stop()
+ else reset()
  for(const row of results)paint(row.index,row.grade)
  const report=$('evaluation')
  const title=document.createElement('p')
  title.textContent=describe(stats)
- report.replaceChildren(title)
+ report.replaceChildren()
+ const rating=test?ratings(results):null
+ if(test){
+  const card=document.createElement('div')
+  card.className='takeRating'
+  if(rating){
+   card.innerHTML='<div>Pitch accuracy<strong>'+rating.pitch+'%</strong></div><div>On the beat<strong>'+rating.timing+'%</strong></div>'
+   title.textContent='Rated out of '+stats.total+' notes · Undetected: '+rating.missed+' · ±'+$('tolerance').value+' cents · ±80 ms'
+  }else title.textContent='No notes detected for scoring'
+  if(rating)report.append(card)
+ }
+ report.append(title)
+ const detail=document.createElement('details')
+ detail.innerHTML='<summary>Note details</summary>'
+ report.append(detail)
  for(const row of results){
  const b=document.createElement('button')
  const status=({good:'correct',fixed:'corrected',near:'close',wrong:'different',unknown:'uncertain'})[row.grade]
@@ -103,10 +124,10 @@ export function follower(el,data,save,score,scroll,getParts,stop,inputFactory){
  (Number.isFinite(row.difference)?' · '+Math.round(row.difference)+' cents':'')+
  (Number.isFinite(row.ms)?' · '+Math.abs(row.ms)+' ms '+(row.ms<0?'early':row.ms>0?'late':''):'')
  b.onclick=()=>el.querySelector('[data-idx="'+row.index+'"]')?.scrollIntoView({block:'nearest',inline:'center'})
- report.append(b)
+ detail.append(b)
  }
  if(stats.heard){
- data.performances=[{time:Date.now(),test,bpm:Math.round(15/unit),...stats},...(data.performances||[])].slice(0,50)
+ data.performances=[{time:Date.now(),test,bpm:Math.round(15/unit),...stats,...rating},...(data.performances||[])].slice(0,50)
  save()
  }
  }
@@ -188,7 +209,20 @@ export function follower(el,data,save,score,scroll,getParts,stop,inputFactory){
  if(++index===items.length){finish(results);return}
  prompt()
  }
- return {start(t){origin=t},extra:Math.max(0,correction)+.28,finish(){if(active)finish(timedResult(items,heard,data.a,tolerance))}}
+ return {stream,start(t){origin=t},extra:Math.max(0,correction)+.28,
+  finish(partial=false){
+   if(!active)return
+   const elapsed=ctx.currentTime-origin
+   const played=partial?items.filter(x=>x.time<elapsed):items
+   finish(timedResult(played,heard,data.a,tolerance))
+  },
+  next(span){
+   const boundary=span-Math.min(.24,(span-items.at(-1).time+items[0].time)/2)+items[0].time
+   finish(timedResult(items,heard.filter(x=>x.time<boundary),data.a,tolerance),true)
+   heard=heard.filter(x=>x.time>=boundary).map(x=>({...x,time:x.time-span}))
+   origin+=span
+  }
+ }
  }catch{
  if(token===id){stop();$('scoreStatus').textContent='Microphone unavailable. Check permission, audio support and secure connection.'}
  }

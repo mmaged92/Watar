@@ -422,7 +422,7 @@ html:lang(en) .pmetro .prow{flex-wrap:wrap}
 #practice.instrumentPage .pmetro details>summary{display:none}
 #practice.instrumentPage .pmetro .prow{flex-wrap:wrap}
 @media(max-width:780px){
- header nav,html:lang(en) header nav{grid-template-columns:.82fr 1fr 1.55fr .94fr 1fr .74fr}
+ header nav,html:lang(en) header nav{grid-template-columns:.9fr 1.6fr 1fr 1.1fr .8fr}
  header nav>button{overflow-wrap:anywhere}
 }
 @media(min-width:781px) and (max-width:1140px){header nav{gap:2px}header nav>button{padding-inline:5px;font-size:14px}}
@@ -452,3 +452,16 @@ html:lang(en) .pmetro .prow{flex-wrap:wrap}
  #practice.scoreTuner .pbig{font-size:14px;padding:7px 10px}
  #practice.scoreTuner .pnote{font-size:28px}
 }
+
+#practice.scoreTuner .prec .prow{justify-content:center;gap:6px 16px}
+#practice.scoreTuner .prec label{margin:0}
+#practice.scoreTuner .prec .live{background:#b33533;color:white}
+#prectime:empty,#recordStatus:empty{display:none}
+#recordStatus{text-align:center}
+#recordLibrary{border-block:1px solid var(--line);padding:12px 0}
+.scoreActions .integration{margin:0 4px}
+
+.takeRating{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.takeRating>div{background:color-mix(in srgb,var(--green) 8%,var(--bg));padding:12px;border-radius:14px;text-align:center;font-weight:600}
+.takeRating strong{display:block;color:var(--green);font-size:30px;direction:ltr}
+#evaluation p{text-align:center;font-size:14px}

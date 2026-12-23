@@ -71,10 +71,13 @@ export function studio(){
  <small id="psum"></small><details><summary>Import and practice options</summary><div class="prow"><label>Pages<input id="ppages" placeholder="All" maxlength="20" inputmode="numeric"></label>
   <label>Quarter tones<select id="phalf">${halfFlatOptions}</select></label><label class="integration"><input type="checkbox" id="pauto">Record as I play</label><label>Count-in<select id="pcount"><option value="0">None</option><option value="1">1 bar</option><option value="2">2 bars</option></select></label></div></details>
 </div>
-<details class="pcard prec"><summary>Recordings</summary>
- <div class="prow"><button class="pbig" data-x="rec">● Record</button><b id="prectime" dir="ltr"></b></div>
+</div>
+<div class="prec" hidden>
+ <div class="prow"><button class="pbig" data-x="rec">● Record</button><b id="prectime" dir="ltr"></b><label class="integration"><input type="checkbox" id="scoreAutoRec">Record as I play</label><button data-x="takes" aria-expanded="false">My recordings</button></div>
+ <small role="status" id="recordStatus"></small>
+ <div id="recordLibrary" hidden>
  <small>Only microphone audio is recorded, without the click track. Recordings stay on this device.</small>
- <div id="ptakes"></div></details>
+ <div id="ptakes"></div></div>
 </div>
 </section>`
 }
@@ -224,7 +227,6 @@ async function startMic(){
  return mic
 }
 function stopMic(){
- if(recorder)stopRec()
  if(!mic)return
  mic.node.port.onmessage=null;mic.node.disconnect();mic.sink.disconnect()
  mic.stream.getTracks().forEach(t=>t.stop());mic=null
@@ -357,29 +359,68 @@ async function drawTakes(){
   el.append(row)
  }
 }
-async function startRec(){
- try{await startMic()}catch{$('#pcents').textContent='Microphone unavailable. Allow access and use a secure connection (HTTPS).';return}
- if(!mic||recorder)return
+let preparing=false,armed=null,autoTake=null
+const recordError=()=>{$('#recordStatus').textContent='Could not record. Check permission and browser support.'}
+async function capture(){
+ if(!window.MediaRecorder)throw Error()
+ return mic?mic.stream.clone():navigator.mediaDevices.getUserMedia({audio:true})
+}
+function release(stream){stream?.getTracks().forEach(t=>t.stop())}
+export async function prepareTake(valid,source){
+ if(!$('#scoreAutoRec')?.checked||recorder||preparing)return
+ const stream=source?source.clone():await capture()
+ if(!valid()){release(stream);return}
+ if(recorder||preparing){release(stream);return}
+ armed=stream
+ $('[data-x=rec]').disabled=true
+ $('#scoreAutoRec').disabled=true
+}
+export function beginTake(bpm){
+ if(!armed)return
+ const stream=armed
+ armed=null
+ $('[data-x=rec]').disabled=false
+ startRec(stream,bpm)
+}
+export function endTake(){
+ if(armed){release(armed);armed=null;$('[data-x=rec]').disabled=false}
+ if(autoTake&&autoTake===recorder)stopRec()
+ autoTake=null
+ $('#scoreAutoRec').disabled=false
+}
+async function startRec(stream=null,bpm=0){
+ if(recorder||preparing){release(stream);return}
+ const generation=visit
+ preparing=true
+ try{
+ stream??=await capture()
+ if(generation!==visit||closed||($('.prec').hidden&&!follow)){release(stream);return}
+ $('#recordStatus').textContent=''
  recChunks=[]
- const name=follow?'With score · '+p.bpm+' beats':loop?'With metronome · '+p.bpm+' beats':'Free play'
- recorder=new MediaRecorder(mic.stream)
+ const name=bpm?'With score · '+bpm+' beats':follow?'With score · '+p.bpm+' beats':loop?'With metronome · '+p.bpm+' beats':'Free play'
+ recorder=new MediaRecorder(stream)
+ if(bpm)autoTake=recorder
  recorder.ondataavailable=e=>e.data.size&&recChunks.push(e.data)
  recorder.onstop=async()=>{
+  release(stream)
   if(!follow&&$('.instruments')?.hidden)stopMic()
   const blob=new Blob(recChunks,{type:recorder?.mimeType||recChunks[0]?.type||'audio/webm'}),seconds=(Date.now()-recStart)/1000
   recorder=null
   if(document.querySelector('#practice')){$('[data-x=rec]').textContent='● Record';$('[data-x=rec]').classList.remove('live');$('#prectime').textContent=''}
-  if(seconds<1)return
+  if(!blob.size)return
   try{
    const takes=(await store('readonly',s=>s.getAll()))||[]
    for(const old of takes.sort((a,b)=>a.id-b.id).slice(0,Math.max(0,takes.length-29)))await store('readwrite',s=>s.delete(old.id))
    await store('readwrite',s=>s.put({id:Date.now(),name,seconds,blob}))
-  }catch{}
+   $('#recordStatus').textContent='Recording saved'
+  }catch{$('#recordStatus').textContent='Could not save recording'}
   drawTakes()
  }
  recStart=Date.now();recorder.start(1000)
  $('[data-x=rec]').textContent='■ Stop recording';$('[data-x=rec]').classList.add('live')
  if(!loop){cancelAnimationFrame(frame);const tick=()=>{if(!recorder)return;$('#prectime').textContent=clock((Date.now()-recStart)/1000);frame=requestAnimationFrame(tick)};tick()}
+ }catch{release(stream);recorder=null;recordError()}
+ finally{preparing=false}
 }
 function stopRec(){if(recorder&&recorder.state!=='inactive')recorder.stop()}
 
@@ -406,6 +447,7 @@ export function mount(log){
  }
  el.onchange=e=>{
   const t=e.target
+  if(t.id==='scoreAutoRec')return
   if(t.id==='alongDelay')return saveDelay(t)
   if(t.id==='pseek'||t.id==='pvol')return
   if(t.id==='pfile'&&t.files[0])return upload(t.files[0])
@@ -448,6 +490,13 @@ export function mount(log){
    if(taps.length>1)tempo(60000*(taps.length-1)/(now-taps[0]))
   }
   if(a==='mic'){if(mic)return stopMic();try{await startMic()}catch{$('#pcents').textContent='Microphone unavailable. Allow access and use a secure connection (HTTPS).'}}
+  if(a==='takes'){
+   const list=$('#recordLibrary')
+   list.hidden=!list.hidden
+   b.setAttribute('aria-expanded',String(!list.hidden))
+   if(!list.hidden)drawTakes()
+   return
+  }
   if(a==='rec')return recorder?stopRec():startRec()
  }
 }
@@ -455,7 +504,9 @@ let daily=null,view=-1,visit=0
 export function showPractice(page,item,scorePage=false){
  const el=document.querySelector('#practice')
  const full=page===11
- el.hidden=!(full||scorePage||page===8||item?.score)
+ el.hidden=!(full||scorePage||item?.score)
+ $('.prec').hidden=!scorePage
+ if(!scorePage)$('#scoreAutoRec').checked=false
  el.classList.toggle('instrumentPage',full)
  el.classList.toggle('scoreTuner',scorePage)
  el.classList.add('expanded')
@@ -468,6 +519,7 @@ export function showPractice(page,item,scorePage=false){
  if(loop||follow)stopBeat()
  else ticket++
  if(recorder)stopRec()
+ endTake()
  if(!full&&!scorePage)stopMic()
  view=page;daily=item
  el.classList.toggle('daily',!!item)
@@ -483,6 +535,6 @@ export function showPractice(page,item,scorePage=false){
   drawScore()
  }else if(page===8)loadScore()
 }
-export function closePractice(){closed=true;stopBeat();stopMic();cancelAnimationFrame(frame)}
+export function closePractice(){closed=true;endTake();stopBeat();stopMic();cancelAnimationFrame(frame)}
 window.addEventListener('pageshow',()=>{closed=false})
 window.addEventListener('pagehide',closePractice)

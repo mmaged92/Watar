@@ -1,3 +1,4 @@
+import {prepareTake,beginTake,endTake} from './en-practice.js'
 import {follower} from './en-follow.js'
 import {midiFile,readMidi} from './en-midi.js'
 import {hz} from './en-music.js'
@@ -40,7 +41,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  <small id="fixResult" role="status"></small>
  </div>
  <div id="listening" hidden>● Microphone on · Press Stop to finish listening</div>
- <div id="evaluation"></div><details class="scoreOptions"><summary>Editing and playback</summary><details id="practiceScore"><summary>Play with me · Microphone tracking</summary>
+ <div id="evaluation" role="status"></div><details class="scoreOptions"><summary>Editing and playback</summary><details id="practiceScore"><summary>Play with me · Microphone tracking</summary>
  <p>Select the first and last notes below. Play one note at a time with a short gap between repeated notes. Audio is not saved.</p>
  <div class="meter"><label>Pitch tolerance in cents<select id="tolerance"><option>10</option><option selected>20</option><option>24</option></select></label>
  <label>Latency correction in milliseconds<input type="number" min="-500" max="500" id="latency" value="${data.delayMs||0}"></label></div>
@@ -111,7 +112,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
   localStorage.setItem('watar-score-muted',muted?'1':'0')
  }
  showMute()
- actions.append($('testPitch'))
+ actions.append($('testPitch'),$('loopNotes').parentElement)
  actions.insertAdjacentHTML('beforeend','<button id="correct">Correct note</button>')
  $('testPitch').textContent='Play with me'
  $('testPitch').className='withMic'
@@ -120,7 +121,10 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  $('practiceScore').querySelector('summary').textContent='Microphone and grading settings'
  const mic=follower(el,data,save,score,(x,i)=>{scroll(x);if(i!=null)position(i)},()=>parts,stop,inputFactory)
  const pdf=sheet(el,tempo,stop)
+ let assessment=null
  function stop(){
+ assessment=null
+ endTake()
  output=null;clickBus=null;pulseAt(-1)
  $('scoreDelay').disabled=false
  mic.end()
@@ -387,12 +391,19 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  clicks.connect(ctx.destination)
  const review=practice?await mic.open(ctx,index,endIndex,15/tempo(),timed):null
  if(audio!==ctx||practice==='wait'||(timed&&!review))return
+ try{await prepareTake(()=>audio===ctx,review?.stream)}catch{
+  if(audio===ctx){stop();$('scoreStatus').textContent='Could not record. Check permission and browser support.'}
+  return
+ }
+ if(audio!==ctx)return
  const origin=parts.find(p=>p.index===index).t
   const endTick=parts.find(p=>p.index===endIndex)?.t??total
  const unit=15/tempo(),span=endTick-origin,lead=Math.max(timed?1:0,+$('lead').value)*score.beats,delay=delaySeconds(),ready=ctx.currentTime+(delay||.08),start=ready+lead*4*unit
  $('scoreDelay').disabled=true
+ assessment=review
  review?.start(start)
- const repeat=()=>!timed&&$('loopNotes').checked
+ let round=0
+ const repeat=()=>$('loopNotes').checked
 
  let cursor=-lead*4,pos=0
  $('run').textContent='Replay'
@@ -400,7 +411,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const events=new Map(parts.filter(p=>p.begin).map(p=>[p.t,p.index]))
  function pump(){
  while(start+cursor*unit<ctx.currentTime+.14){
- if(cursor>=span&&!repeat())break
+ if(cursor>=(round+1)*span&&!repeat())break
  if(cursor<0){
  const t=start+cursor*unit
  if(t>=ctx.currentTime)sound(ctx,clicks,t,cursor%(score.beats*4)?'n':'a',0)
@@ -438,11 +449,13 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  }
  frame=requestAnimationFrame(move);return
  }
+ beginTake(tempo())
  if($('needle').hidden){$('needle').hidden=false;select(selected,false)}
  const now=(ctx.currentTime-start)/unit
-  if(now>=span&&!repeat()){
+ while(repeat()&&now>=(round+1)*span){review?.next(span*unit);round++}
+  if(now>=(round+1)*span&&!repeat()){
  if(!review){stop();return}
- if((now-span)*unit>=review.extra){review.finish();return}
+ if((now-(round+1)*span)*unit>=review.extra){review.finish();return}
  frame=requestAnimationFrame(move);return
  }
  const tick=origin+now%span
@@ -456,7 +469,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  }
  pump();interval=setInterval(pump,25);move()
  }
- $('run').onclick=()=>run(seekStart);$('fromNote').onclick=()=>run(selected);$('halt').onclick=stop
+ $('run').onclick=()=>run(seekStart);$('fromNote').onclick=()=>run(selected);$('halt').onclick=()=>assessment?assessment.finish(true):stop()
  $('rangePlay').onclick=()=>run(+$('startAt').value-1,+$('endAt').value)
  $('calibrate').onclick=async()=>{
  pdf.stop();stop()

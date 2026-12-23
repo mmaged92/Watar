@@ -137,7 +137,7 @@ function render(){const dock=root.querySelector('#practice');closeLab()
  const studying=[1,6,10].includes(page)||page===9&&studyTools.includes(currentTool)
  const extra=tools.map((name,i)=>i===5||studyTools.includes(i)?'':btn('train'+i,name)).join('')
  root.innerHTML=`<header><div>${btn('train5','وتر','logo')}
-<nav aria-label=التنقل>${btn('train5','النوتة',scorePage?'active':'')}${btn('go8','عزف مرافق',page===8?'active':'')}${btn('go11','المترونوم والتونر',page===11?'active':'')}${btn('go10','التدريب',studying?'active':'')}
+<nav aria-label=التنقل>${btn('train5','النوتة',scorePage?'active':'')}${btn('go11','المترونوم والتونر',page===11?'active':'')}${btn('go10','التدريب',studying?'active':'')}
 ${btn('go2','تدريب اليوم',[2,5].includes(page)?'active':'')}
 <details class=more><summary class="${!studying&&!scorePage&&![2,5,8,11].includes(page)?'active':''}">المزيد</summary>
 <div class=menuPanel><strong>الأدوات</strong>${extra}<strong>رحلتي</strong>${nav.map((v,i)=>[1,2].includes(i)?'':btn('go'+i,v)).join('')}</div></details>
@@ -241,6 +241,7 @@ const resume=JSON.parse(sessionStorage.getItem('watarView')||'null')
 if(resume){
  sessionStorage.removeItem('watarView')
  ;({page,skill,lesson,currentTool}=resume)
+ if(page===8){page=9;currentTool=5}
  if(page===5&&!findItem(skill))page=2
  if(page===9)chooseTool(currentTool)
 }

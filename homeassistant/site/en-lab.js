@@ -311,7 +311,7 @@ export function mountLab(){
  count=n===last?count+1:1;last=n
  if(armed&&count>=3){armed=false;addPitch(n)}})
  }
- if(a==='goBeat')document.querySelector('[data-a=go8]').click()
+ if(a==='goBeat')document.querySelector('[data-a=go11]').click()
  }
 }
 
