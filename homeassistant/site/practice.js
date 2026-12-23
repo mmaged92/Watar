@@ -32,7 +32,7 @@ export function studio(){
  const ticks=[-50,-25,-10,0,10,25,50].map(c=>{const [x1,y1]=arc(c,c%25?112:106),[x2,y2]=arc(c,122);return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/>'}).join('')
  return `<section id="practice">
 <div class="instruments">
-<button data-x="expand" aria-expanded="false" aria-label="تفاصيل المترونوم والتونر">⌄</button>
+
 <div class="pcard ptuner">
  <svg class="gauge" viewBox="0 0 300 175" aria-hidden="true"><path class="arc" d="M30 150A120 120 0 0 1 270 150"/><path class="zone" d="${'M'+arc(-8,120).join(' ')+'A120 120 0 0 1 '+arc(8,120).join(' ')}"/><g class="ticks">${ticks}</g><text x="20" y="172">♭</text><text x="272" y="172">♯</text><g class="needle"><line x1="150" y1="150" x2="150" y2="40"/><circle cx="150" cy="150" r="11"/></g></svg>
  <div class="pnote" id="pnote">—</div>
@@ -178,6 +178,7 @@ export function stopBeat(){
  clearInterval(loop);loop=null
  if(bus){bus.disconnect();bus=null}
  if(follow&&recorder&&p.autoRec)stopRec()
+ if(follow&&(!recorder||p.autoRec))stopMic()
  pendingRec=false
  if(follow&&$('#pnow'))$('#pnow').textContent=''
  if($('#alongDelay'))$('#alongDelay').disabled=false
@@ -190,12 +191,13 @@ export function stopBeat(){
 
 // ---------- tuner ----------
 async function startMic(){
+ const requestedVisit=visit
  if(mic)return mic
  await audio()
  if(!navigator.mediaDevices||!ctx.audioWorklet)throw say('الميكروفون يحتاج اتصالاً آمناً (HTTPS). افتح وتر من watar.moneynut.online.')||Error()
  await ctx.audioWorklet.addModule('./listener.js')
  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:false})
- if(closed){stream.getTracks().forEach(t=>t.stop());return null}
+ if(closed||requestedVisit!==visit||view===9&&!$('#practice .ptuner')?.offsetWidth){stream.getTracks().forEach(t=>t.stop());return null}
  const node=new AudioWorkletNode(ctx,'watar-listener')
  const sink=ctx.createGain();sink.gain.value=0
  ctx.createMediaStreamSource(stream).connect(node).connect(sink).connect(ctx.destination)
@@ -363,6 +365,7 @@ async function startRec(){
  recorder=new MediaRecorder(mic.stream)
  recorder.ondataavailable=e=>e.data.size&&recChunks.push(e.data)
  recorder.onstop=async()=>{
+  if(!follow&&$('.instruments')?.hidden)stopMic()
   const blob=new Blob(recChunks,{type:recorder?.mimeType||recChunks[0]?.type||'audio/webm'}),seconds=(Date.now()-recStart)/1000
   recorder=null
   if(document.querySelector('#practice')){$('[data-x=rec]').textContent='● سجّل';$('[data-x=rec]').classList.remove('live');$('#prectime').textContent=''}
@@ -431,11 +434,7 @@ export function mount(log){
   const b=e.target.closest('button');if(!b)return
   const a=b.dataset.x
   if(a==='mute'){p.muted=!p.muted;updateVolume()}
-  if(a==='expand'){
-   const open=el.classList.toggle('expanded')
-   b.setAttribute('aria-expanded',String(open))
-   b.textContent=open?'⌃':'⌄'
-  }
+
   if(b.dataset.meter){p.beats=+b.dataset.meter;p.rhythm=-1;save();drawControls();if(loop&&!follow)play()}
   if(b.dataset.sub){p.sub=+b.dataset.sub;p.rhythm=-1;save();drawControls();if(loop&&!follow)play()}
   if(b.dataset.del){try{await store('readwrite',s=>s.delete(+b.dataset.del))}catch{}drawTakes()}
@@ -452,32 +451,24 @@ export function mount(log){
   if(a==='rec')return recorder?stopRec():startRec()
  }
 }
-let daily=null,view=-1,visit=0,compactOpen=false,meterOpen=false
-export function showPractice(page,item){
+let daily=null,view=-1,visit=0
+export function showPractice(page,item,scorePage=false){
  const el=document.querySelector('#practice')
+ const full=page===11
+ el.hidden=!(full||scorePage||page===8||item?.score)
+ el.classList.toggle('instrumentPage',full)
+ el.classList.toggle('scoreTuner',scorePage)
+ el.classList.add('expanded')
+ $('.instruments').hidden=!full&&!scorePage
+ $('.pmetro').hidden=!full
+ $('.pmetro details').open=full
+ if(!scorePage&&!full&&page!==8&&!item?.score)stopMic()
  if(page===view&&daily===item)return
  visit++
- if(follow)stopBeat()
+ if(loop||follow)stopBeat()
  else ticket++
- if(loop&&!!daily!==!!item){
-  const seconds=Math.round((Date.now()-playedFrom)/1000)
-  if(!daily&&seconds>=20)logTime(seconds)
-  playedFrom=Date.now()
- }
  if(recorder)stopRec()
- const expand=$('[data-x=expand]'),settings=$('.pmetro details')
- if(page===11&&view!==11){
-  compactOpen=el.classList.contains('expanded')
-  meterOpen=settings.open
-  el.classList.add('expanded','instrumentPage')
-  expand.hidden=true
-  settings.open=true
- }else if(view===11&&page!==11){
-  el.classList.remove('instrumentPage')
-  el.classList.toggle('expanded',compactOpen)
-  expand.hidden=false
-  settings.open=meterOpen
- }
+ if(!full&&!scorePage)stopMic()
  view=page;daily=item
  el.classList.toggle('daily',!!item)
  el.querySelector('.pgrid').hidden=page!==8&&!item?.score

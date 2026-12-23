@@ -164,10 +164,13 @@ export function readXML(text,opts={}){
  if(!parts.length)throw Error('لا توجد أجزاء في الملف.')
  const warn=new Set()
  if(opts.locate){
-  const {signs,keys}=opts.locate(parts[0])
-  opts={...opts,signs,keys}
+  const {signs,keys,slashes}=opts.locate(parts[0])
+  opts={...opts,signs,keys,slashes}
+  if(slashes?.size)warn.add('شرطات على الساق: '+slashes.size)
+  if(!opts.skipQuarter){
   if(signs.size||keys.size)warn.add('علامات ربع التون المرصودة: '+(signs.size+keys.size)+' · راجعها على المدرّج.')
   else warn.add('لم تُرصد علامات ربع تون مؤكدة. راجع النوتة.')
+  }
  }
  if(parts.length>1)warn.add('أُخذ الجزء الأول فقط من '+parts.length+' أجزاء.')
  const kid=(el,name)=>[...el.children].find(c=>c.localName===name)
@@ -267,7 +270,7 @@ export function readXML(text,opts={}){
     const event={p,acc,a:start/div*4,b:(start+dur)/div*4,tieStart,tieStop}
     if(p!==null){
      const stroke=c.querySelector('notations tremolo')
-     if(stroke&&['single',null].includes(stroke.getAttribute('type'))&&Number(stroke.textContent)===1)event.tremolo=true
+     if(opts.slashes?.has(c)||stroke&&['single',null].includes(stroke.getAttribute('type'))&&Number(stroke.textContent)===1)event.tremolo=true
      const f=c.querySelector('technical fingering')?.textContent.trim()
      if(/^[0-5]$/.test(f))event.finger=Number(f)
     }

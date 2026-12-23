@@ -49,10 +49,10 @@ export async function recognize(file,opts={}){
   const page=res.headers.get('X-Watar-Pages')
   const buf=await res.arrayBuffer()
   let rows=[]
-  if(opts.halfFlat!=='off'){
-   try{rows=await scanFile(file,page||pages,opts.cancelled)}catch{ /* Keep the original OMR result available for manual correction. */ }
-  }
-  const score=await readAnyXML(buf,{halfFlat:opts.halfFlat==='off'?'':opts.halfFlat,locate:opts.halfFlat==='off'?null:part=>locateSigns(part,rows)})
+  try{rows=await scanFile(file,page||pages,opts.cancelled)}catch{ /* Keep the original OMR result available for manual correction. */ }
+  const skipQuarter=opts.halfFlat==='off'
+  if(skipQuarter)for(const row of rows)row.marks=[]
+  const score=await readAnyXML(buf,{halfFlat:skipQuarter?'':opts.halfFlat,skipQuarter,locate:part=>locateSigns(part,rows)})
   return {...score,page:page&&page!=='all'?page:''}
  }catch(err){
   if(err.message==='Failed to fetch')throw Error('Connection lost. Reload and try again.')

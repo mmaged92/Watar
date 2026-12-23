@@ -438,3 +438,17 @@ html:lang(en) .pmetro .prow{flex-wrap:wrap}
  #practice.instrumentPage .prow{margin:2px 0 8px;gap:4px}
  #practice.instrumentPage .prow button{padding:8px;font-size:14px}
 }
+
+#practice[hidden]{display:none}
+#practice.scoreTuner{max-width:900px;margin-bottom:18px}
+#practice.scoreTuner .instruments .ptuner{display:grid;grid-template-columns:1.15fr 1fr;align-items:center;justify-items:center;padding:12px 24px;gap:4px 16px}
+#practice.scoreTuner .gauge{grid-column:1;grid-row:1/4;width:100%;max-width:320px}
+#practice.scoreTuner .pnote{font-size:clamp(36px,5vw,54px);line-height:1.25;margin:0}
+#practice.scoreTuner .pcents{min-height:0}
+#practice.scoreTuner .pbig{margin:0}
+@media(max-width:560px){
+ #practice.scoreTuner .instruments .ptuner{padding:10px;gap:4px 8px;grid-template-columns:1fr 1fr}
+ #practice.scoreTuner .pcents{font-size:13px}
+ #practice.scoreTuner .pbig{font-size:14px;padding:7px 10px}
+ #practice.scoreTuner .pnote{font-size:28px}
+}
