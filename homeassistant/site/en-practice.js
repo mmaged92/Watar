@@ -1,5 +1,5 @@
 // One practice screen: tuner, metronome, a score to follow, and recording, sharing one audio clock and one microphone.
-import {rhythms,clamp,sound} from './en-beat.js'
+import {rhythms,clamp,sound,delayControl,delaySeconds,saveDelay} from './en-beat.js'
 import {label,hz,cents,detect} from './en-music.js'
 import {lineStaff,writtenLabel} from './en-notation.js'
 import {matcher} from './en-follow.js'
@@ -21,6 +21,7 @@ const $=s=>document.querySelector('#practice '+s)
 const subs=[[1,'♩','beats'],[2,'♫','Duple'],[3,'³','Triple'],[4,'♬','Quadruple'],[5,'5','Quintuple'],[6,'6','Sextuple']]
 const meters=[2,3,4,5,6,7]
 
+let readyAt=0,pendingRec=false
 let ctx,bus,loop=null,frame=0,queue=[],k=0,bar=0,next=0,start=0,taps=[],ticket=0,playedFrom=0
 let mic=null,recorder=null,recChunks=[],recStart=0,closed=true
 let seekStart=0,score=null,follow=null,pass=-1,shown=-1,done={},results=[]
@@ -63,7 +64,7 @@ export function studio(){
  <div class="staff" id="pstaff" dir="ltr"></div>
 <div class="noteSeek" dir="ltr"><input type="range" min="1" value="1" id="pseek" aria-label="Note position"><output for="pseek" id="pseekCount"></output></div>
  <strong id="pnow"></strong>
- <div class="prow"><button class="pbig" data-x="along">▶ Play along</button><label class="integration"><input type="checkbox" id="ploop">Loop</label></div>
+ <div class="prow"><button class="pbig" data-x="along">▶ Play along</button>${delayControl('alongDelay')}<label class="integration"><input type="checkbox" id="ploop">Loop</label></div>
  <small id="psum"></small><details><summary>Import and practice options</summary><div class="prow"><label>Pages<input id="ppages" placeholder="All" maxlength="20" inputmode="numeric"></label>
   <label>Quarter tones<select id="phalf">${halfFlatOptions}</select></label><label class="integration"><input type="checkbox" id="pauto">Record as I play</label><label>Count-in<select id="pcount"><option value="0">None</option><option value="1">1 bar</option><option value="2">2 bars</option></select></label></div></details>
 </div>
@@ -110,6 +111,8 @@ function schedule(){
 }
 function animate(){
  const t=ctx.currentTime
+ if(follow&&t<readyAt)$('#pnow').textContent='Get ready · '+Math.ceil(readyAt-t)+' sec'
+ if(follow&&pendingRec&&t>=readyAt){pendingRec=false;startRec()}
  let e
  while(queue.length&&queue[0].time<=t)e=queue.shift()
  if(e){
@@ -141,11 +144,15 @@ async function play(along=false){
    await startMic()
    if(mine!==ticket)return
    follow={notes:score.notes.slice(seekStart),offset:seekStart};layout();pass=-1;done={};results=[]
-   if(p.autoRec&&!recorder)startRec()
+   pendingRec=p.autoRec&&!recorder
+   $('#alongDelay').disabled=true
   }
   bus=ctx.createGain();bus.gain.value=clickLevel();bus.connect(ctx.destination)
   queue=[];k=0;bar=along?-p.count:0;next=ctx.currentTime+.08
-  start=next+(along?p.count*p.beats*60/p.bpm:0);playedFrom=Date.now()
+  const delay=along?delaySeconds():0
+  if(delay)next=ctx.currentTime+delay
+  readyAt=next
+  start=next+(along?p.count*p.beats*60/p.bpm:0);playedFrom=Date.now()+delay*1000
   schedule();loop=setInterval(schedule,25);cancelAnimationFrame(frame);animate()
   $('[data-x=play]').textContent='■ Stop';if(along)$('[data-x=along]').textContent='■ Stop'
  }catch{stopBeat();say('Could not start audio. Check browser settings.')}
@@ -161,6 +168,9 @@ export function stopBeat(){
  clearInterval(loop);loop=null
  if(bus){bus.disconnect();bus=null}
  if(follow&&recorder&&p.autoRec)stopRec()
+ pendingRec=false
+ if(follow&&$('#pnow'))$('#pnow').textContent=''
+ if($('#alongDelay'))$('#alongDelay').disabled=false
  follow=null
  if(!document.querySelector('#practice'))return
  $('[data-x=play]').textContent='▶ Metronome';$('[data-x=along]').textContent='▶ Play along'
@@ -379,6 +389,7 @@ export function mount(log){
  }
  el.onchange=e=>{
   const t=e.target
+  if(t.id==='alongDelay')return saveDelay(t)
   if(t.id==='pseek')return
   if(t.id==='pfile'&&t.files[0])return upload(t.files[0])
   if(t.id==='prhythm'){p.rhythm=+t.value;if(p.rhythm>=0)p.beats=rhythms[p.rhythm][1]}

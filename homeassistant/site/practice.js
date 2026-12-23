@@ -1,5 +1,5 @@
 // One practice screen: tuner, metronome, a score to follow, and recording, sharing one audio clock and one microphone.
-import {rhythms,clamp,sound} from './beat.js'
+import {rhythms,clamp,sound,delayControl,delaySeconds,saveDelay} from './beat.js'
 import {label,hz,cents,detect} from './music.js'
 import {lineStaff,writtenLabel} from './notation.js'
 import {matcher} from './follow.js'
@@ -21,6 +21,7 @@ const $=s=>document.querySelector('#practice '+s)
 const subs=[[1,'♩','نبضة'],[2,'♫','ثنائي'],[3,'³','ثلاثي'],[4,'♬','رباعي'],[5,'5','خماسي'],[6,'6','سداسي']]
 const meters=[2,3,4,5,6,7]
 
+let readyAt=0,pendingRec=false
 let ctx,bus,loop=null,frame=0,queue=[],k=0,bar=0,next=0,start=0,taps=[],ticket=0,playedFrom=0
 let mic=null,recorder=null,recChunks=[],recStart=0,closed=true
 let seekStart=0,score=null,follow=null,pass=-1,shown=-1,done={},results=[]
@@ -63,7 +64,7 @@ export function studio(){
  <div class="staff" id="pstaff" dir="ltr"></div>
 <div class="noteSeek" dir="ltr"><input type="range" min="1" value="1" id="pseek" aria-label="موضع النغمة"><output for="pseek" id="pseekCount"></output></div>
  <strong id="pnow"></strong>
- <div class="prow"><button class="pbig" data-x="along">▶ اعزف مع النوتة</button><label class="integration"><input type="checkbox" id="ploop">تكرار</label></div>
+ <div class="prow"><button class="pbig" data-x="along">▶ اعزف مع النوتة</button>${delayControl('alongDelay')}<label class="integration"><input type="checkbox" id="ploop">تكرار</label></div>
  <small id="psum"></small><details><summary>خيارات الرفع والتمرين</summary><div class="prow"><label>الصفحات<input id="ppages" placeholder="الكل" maxlength="20" inputmode="numeric"></label>
   <label>ربع التون<select id="phalf">${halfFlatOptions}</select></label><label class="integration"><input type="checkbox" id="pauto">سجّلني أثناء العزف</label><label>العدّ التمهيدي<select id="pcount"><option value="0">بدون</option><option value="1">مازورة</option><option value="2">مازورتان</option></select></label></div></details>
 </div>
@@ -110,6 +111,8 @@ function schedule(){
 }
 function animate(){
  const t=ctx.currentTime
+ if(follow&&t<readyAt)$('#pnow').textContent='استعدّ · '+Math.ceil(readyAt-t)+' ث'
+ if(follow&&pendingRec&&t>=readyAt){pendingRec=false;startRec()}
  let e
  while(queue.length&&queue[0].time<=t)e=queue.shift()
  if(e){
@@ -141,11 +144,15 @@ async function play(along=false){
    await startMic()
    if(mine!==ticket)return
    follow={notes:score.notes.slice(seekStart),offset:seekStart};layout();pass=-1;done={};results=[]
-   if(p.autoRec&&!recorder)startRec()
+   pendingRec=p.autoRec&&!recorder
+   $('#alongDelay').disabled=true
   }
   bus=ctx.createGain();bus.gain.value=clickLevel();bus.connect(ctx.destination)
   queue=[];k=0;bar=along?-p.count:0;next=ctx.currentTime+.08
-  start=next+(along?p.count*p.beats*60/p.bpm:0);playedFrom=Date.now()
+  const delay=along?delaySeconds():0
+  if(delay)next=ctx.currentTime+delay
+  readyAt=next
+  start=next+(along?p.count*p.beats*60/p.bpm:0);playedFrom=Date.now()+delay*1000
   schedule();loop=setInterval(schedule,25);cancelAnimationFrame(frame);animate()
   $('[data-x=play]').textContent='■ إيقاف';if(along)$('[data-x=along]').textContent='■ إيقاف'
  }catch{stopBeat();say('تعذّر تشغيل الصوت. تحقّق من إعدادات المتصفح.')}
@@ -161,6 +168,9 @@ export function stopBeat(){
  clearInterval(loop);loop=null
  if(bus){bus.disconnect();bus=null}
  if(follow&&recorder&&p.autoRec)stopRec()
+ pendingRec=false
+ if(follow&&$('#pnow'))$('#pnow').textContent=''
+ if($('#alongDelay'))$('#alongDelay').disabled=false
  follow=null
  if(!document.querySelector('#practice'))return
  $('[data-x=play]').textContent='▶ المترونوم';$('[data-x=along]').textContent='▶ اعزف مع النوتة'
@@ -379,6 +389,7 @@ export function mount(log){
  }
  el.onchange=e=>{
   const t=e.target
+  if(t.id==='alongDelay')return saveDelay(t)
   if(t.id==='pseek')return
   if(t.id==='pfile'&&t.files[0])return upload(t.files[0])
   if(t.id==='prhythm'){p.rhythm=+t.value;if(p.rhythm>=0)p.beats=rhythms[p.rhythm][1]}

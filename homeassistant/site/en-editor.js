@@ -2,7 +2,7 @@ import {follower} from './en-follow.js'
 import {midiFile,readMidi} from './en-midi.js'
 import {hz} from './en-music.js'
 import {signIcon,writtenLabel,beamSVG,repairBar,header,showSign} from './en-notation.js'
-import {sound} from './en-beat.js'
+import {sound,delayControl,delaySeconds,saveDelay} from './en-beat.js'
 import {sheet} from './en-sheet.js'
 import {archiveScore,recognize,halfFlatOptions} from './en-omr.js'
 import {values,base,dotted,spelling,timeline,musicXML,readXML,readAnyXML,glyph,line,mark} from './en-notation.js'
@@ -55,7 +55,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
 
  <details><summary>Previous scores</summary><div id="historyList"></div></details>
  <details><summary>Section and looping</summary>
- <div class="meter"><label>Playback<select id="mode"><option>Melody and click</option><option>Melody only</option><option>Click only</option></select></label><label class="integration"><input type="checkbox" id="loopNotes">Loop</label></div>
+ <div class="meter"><label class="integration"><input type="checkbox" id="loopNotes">Loop</label></div>
   <div class="meter"><label>First note<input id="startAt" type="number" min="1" value="1"></label><label>Last note<input id="endAt" type="number" min="1"></label><label>Count-in<select id="lead"><option value="0">None</option><option value="1">1 bar</option><option value="2">2 bars</option></select></label></div>
  <div class="scoreActions"><button id="run" class="primary">Play</button><button id="rangePlay">Play section</button><button id="fromNote">From selection</button><button id="halt">Stop</button></div></details>
  <details><summary>Import and export</summary><label>MIDI or MusicXML file (compressed or uncompressed)<input id="xml" type="file" accept=".xml,.musicxml,.mxl,.mid,.midi"></label><button id="export">Export MusicXML</button><button id="midiOut">Export MIDI</button><small>The top melody of the first part is used and repeats are expanded. MIDI uses a pitch bend range of two semitones each way.</small><p id="result"></p></details>
@@ -65,11 +65,25 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const actions=$('run').parentElement
  actions.before($('rangePlay'),$('fromNote'))
  $('seek').parentElement.after(actions)
+ actions.insertAdjacentHTML('beforebegin','<div class="scoreTiming">'+delayControl('scoreDelay')+'<label class="integration"><input type="checkbox" id="scoreMetro"> Metronome</label><span id="scorePulse" dir="ltr"></span></div>')
+ const metro=$('scoreMetro'),pulse=$('scorePulse')
+ let clickBus=null
+ metro.checked=localStorage.getItem('watar-score-click')!=='0'
+ metro.onchange=()=>{
+  localStorage.setItem('watar-score-click',metro.checked?'1':'0')
+  if(clickBus)clickBus.gain.setTargetAtTime(metro.checked?1:0,clickBus.context.currentTime,.004)
+ }
+ $('scoreDelay').onchange=()=>saveDelay($('scoreDelay'))
+ function pulseAt(beat){
+  if(pulse.dataset.beat===String(beat))return
+  pulse.dataset.beat=beat
+  Array.from(pulse.children).forEach((dot,i)=>dot.classList.toggle('active',i===beat))
+ }
  $('halt').insertAdjacentHTML('afterend','<button type="button" id="scoreMute" title="Mute score playback"></button>')
  let output=null,muted=localStorage.getItem('watar-score-muted')==='1'
  function showMute(){
   $('scoreMute').setAttribute('aria-pressed',String(muted))
-  $('scoreMute').textContent=muted?'🔇 Unmute':'🔊 Mute'
+  $('scoreMute').textContent=muted?'🔇 Unmute melody':'🔊 Mute melody'
  }
  $('scoreMute').onclick=()=>{
   muted=!muted
@@ -88,7 +102,8 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const mic=follower(el,data,save,score,(x,i)=>{scroll(x);if(i!=null)position(i)},()=>parts,stop,inputFactory)
  const pdf=sheet(el,tempo,stop)
  function stop(){
- output=null
+ output=null;clickBus=null;pulseAt(-1)
+ $('scoreDelay').disabled=false
  mic.end()
  clearInterval(interval);cancelAnimationFrame(frame);audio?.close();audio=null
  $('needle').hidden=true
@@ -102,6 +117,8 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  mic.reset()
  ;({parts,total}=timeline(score.notes,score.beats))
  const beats=score.beats
+ pulse.innerHTML='<i></i>'.repeat(beats)
+ pulse.dataset.beat=-1
  const head=header(beats,score.key)
  let width=100+head.offset,svg=head.svg
  const alterations=new Map()
@@ -346,14 +363,18 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const mix=output=ctx.createGain()
  mix.gain.value=muted?0:1
  mix.connect(ctx.destination)
+ const clicks=clickBus=ctx.createGain()
+ clicks.gain.value=metro.checked?1:0
+ clicks.connect(ctx.destination)
  const review=practice?await mic.open(ctx,index,endIndex,15/tempo(),timed):null
  if(audio!==ctx||practice==='wait'||(timed&&!review))return
  const origin=parts.find(p=>p.index===index).t
   const endTick=parts.find(p=>p.index===endIndex)?.t??total
- const unit=15/tempo(),span=endTick-origin,lead=Math.max(timed?1:0,+$('lead').value)*score.beats,start=ctx.currentTime+.08+lead*4*unit
+ const unit=15/tempo(),span=endTick-origin,lead=Math.max(timed?1:0,+$('lead').value)*score.beats,delay=delaySeconds(),ready=ctx.currentTime+(delay||.08),start=ready+lead*4*unit
+ $('scoreDelay').disabled=true
  review?.start(start)
  const repeat=()=>!timed&&$('loopNotes').checked
- const mode=timed?2:$('mode').selectedIndex
+
  let cursor=-lead*4,pos=0
  $('run').textContent='Replay'
  $('needle').hidden=false
@@ -363,15 +384,15 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  if(cursor>=span&&!repeat())break
  if(cursor<0){
  const t=start+cursor*unit
- if(t>=ctx.currentTime)sound(ctx,mix,t,cursor%(score.beats*4)?'n':'a',0)
+ if(t>=ctx.currentTime)sound(ctx,clicks,t,cursor%(score.beats*4)?'n':'a',0)
  cursor+=4;continue
  }
  const tick=origin+cursor%span,time=start+cursor*unit
  cursor++
  if(time<ctx.currentTime)continue
- if(mode!==1&&tick%4===0)sound(ctx,mix,time,tick%(score.beats*4)?'n':'a',0)
+ if(tick%4===0)sound(ctx,clicks,time,tick%(score.beats*4)?'n':'a',0)
  const n=score.notes[events.get(tick)]
- if(mode===2||!n||n.p===null)continue
+ if(timed||!n||n.p===null)continue
  const step=n.tremolo?2:n.d
  for(let delta=0;delta<n.d;delta+=step){
  const onset=time+delta*unit,span=Math.min(step,n.d-delta)*unit
@@ -387,7 +408,12 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  function move(){
  if(ctx.currentTime<start){
  $('needle').hidden=true
+ if(delay&&ctx.currentTime<ready){
+  $('scoreStatus').textContent='Get ready · '+Math.ceil(ready-ctx.currentTime)+' sec'
+ }else{
+ if(lead)pulseAt(Math.floor((ctx.currentTime-ready)/(4*unit))%score.beats)
  $('scoreStatus').textContent=lead?'Get ready · '+Math.min(lead,Math.ceil((start-ctx.currentTime)/(4*unit))):'Get ready'
+ }
  frame=requestAnimationFrame(move);return
  }
  if($('needle').hidden){$('needle').hidden=false;select(selected,false)}
@@ -398,6 +424,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  frame=requestAnimationFrame(move);return
  }
  const tick=origin+now%span
+ pulseAt(Math.floor(tick/4)%score.beats)
  if(parts[pos].t>tick)pos=0
  while(pos+1<parts.length&&parts[pos+1].t<=tick)pos++
  const p=parts[pos],x=p.x+((parts[pos+1]?.x??p.x+26)-p.x)*(tick-p.t)/p.d

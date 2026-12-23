@@ -1,3 +1,11 @@
+export const delaySeconds=()=>Math.min(30,Math.max(0,Math.round(Number(localStorage.getItem('watar-start-delay')??3)||0)))
+export function delayControl(id){
+ return '<label class="delayControl">تأخير البدء <select id="'+id+'">'+Array.from({length:31},(_,i)=>'<option value="'+i+'" '+(i===delaySeconds()?'selected':'')+'>'+(i?i+' ث':'بدون')+'</option>').join('')+'</select></label>'
+}
+export function saveDelay(input){
+ localStorage.setItem('watar-start-delay',input.value)
+ for(const field of document.querySelectorAll('.delayControl select'))field.value=input.value
+}
 export const rhythms=[
 ['المقسوم',4,4,'DT-TD-T-','اعزف مع الدم على الأولى والثالثة.'],
 ['البلدي',4,4,'DD-TD-T-','لاحظ ضربتي الدم في البداية.'],
