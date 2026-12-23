@@ -10,15 +10,30 @@ export function spelling(p,acc){
  const i=[0,0,0,1,1,1,2,2,2,2,3,3,3,4,4,4,5,5,5,5,6,6,6,6][chroma*2]
  return {letter:'CDEFGAB'[i],octave:Math.floor(p/12)-1,alter:chroma-natural[i],line:i+7*(Math.floor(p/12)-5)}
 }
+// Offer a reversible repair only for a complete misread 3/4 bar.
+export function repairBar(parts,beats,index){
+ if(beats!==3)return
+ const bar=parts.find(p=>p.index===index)?.bar
+ const row=parts.filter(p=>p.bar===bar)
+ if(row.map(p=>p.d).join()!=='1,2,1,2,4,2'||row.some((n,i)=>!n.begin||!n.end||(n.p===null)!==(i===5)))return
+ const notes=row.slice(0,5).map(({p,acc,finger,tremolo},i)=>({p,acc,finger,tremolo,d:i===4?4:2}))
+ if(notes.map(n=>spelling(n.p,n.acc).letter).join('')==='CBAGF'){
+  const b=notes[1]
+  b.p=b.p-spelling(b.p,b.acc).alter-1
+  b.acc=-1
+  b.finger??=3
+ }
+ return {start:row[0].index,notes}
+}
 export function timeline(notes,beats){
  let t=0
  const parts=[],bars=beats*4
- notes.forEach(({p,d,acc},index)=>{
+ notes.forEach(({p,d,acc,tremolo,finger},index)=>{
  let left=d
  while(left>0){
  const span=values.find(v=>v<=left&&v<=bars-t%bars)
  if(!span)throw Error('مدة غير مدعومة')
- parts.push({p,d:span,acc,index,t,begin:left===d,end:span===left,bar:Math.floor(t/bars)})
+ parts.push({p,tremolo,finger:left===d?finger:undefined,d:span,acc,index,t,begin:left===d,end:span===left,bar:Math.floor(t/bars)})
  t+=span;left-=span
  }
  })
@@ -113,7 +128,7 @@ export function musicXML(notes,beats,bpm,key={}){
  const {parts}=timeline(notes,beats)
  const active=new Map()
  let xml='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>وتر</part-name></score-part></part-list><part id="P1">'
- for(const {p,d,bar,t,begin,end,acc,beam} of parts){
+ for(const {p,d,bar,t,begin,end,acc,beam,tremolo,finger} of parts){
  if(t%(beats*4)===0)active.clear()
  if(t%(beats*4)===0)xml+=(t?'</measure>':'')+'<measure number="'+(bar+1)+'">'
  if(!t)xml+='<attributes><divisions>4</divisions>'+keyXML(key)+'<time><beats>'+beats+'</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><sound tempo="'+bpm+'"/>'
@@ -130,7 +145,10 @@ export function musicXML(notes,beats,bpm,key={}){
   if(showSign(tone,active,key))xml+='<accidental>'+accNames[a]+'</accidental>'
  }
  if(beam)xml+=beam.levels.map((value,i)=>'<beam number="'+(i+1)+'">'+value+'</beam>').join('')
- if(ties.length)xml+='<notations>'+ties.map(t=>'<tied type="'+t+'"/>').join('')+'</notations>'
+ let marks=ties.map(t=>'<tied type="'+t+'"/>').join('')
+ if(tremolo&&p!==null)marks+='<ornaments><tremolo type="single">1</tremolo></ornaments>'
+ if(Number.isInteger(finger)&&finger>=0&&finger<=5)marks+='<technical><fingering>'+finger+'</fingering></technical>'
+ if(marks)xml+='<notations>'+marks+'</notations>'
  xml+='</note>'
  }
  return xml+(parts.length?'</measure>':'')+'</part></score-partwise>'
@@ -247,6 +265,12 @@ export function readXML(text,opts={}){
      continue
     }
     const event={p,acc,a:start/div*4,b:(start+dur)/div*4,tieStart,tieStop}
+    if(p!==null){
+     const stroke=c.querySelector('notations tremolo')
+     if(stroke&&['single',null].includes(stroke.getAttribute('type'))&&Number(stroke.textContent)===1)event.tremolo=true
+     const f=c.querySelector('technical fingering')?.textContent.trim()
+     if(/^[0-5]$/.test(f))event.finger=Number(f)
+    }
     info.events.push(event)
     last={start,event}
    }
@@ -295,11 +319,16 @@ export function readXML(text,opts={}){
  // Lay out the measures one after another, in sixteenths.
  const notes=[]
  let t=0,tied=false
- const push=(p,a,b,acc)=>{
+ const push=(p,a,b,acc,event)=>{
   const d=Math.round(b)-Math.round(a)
   if(d<=0)return
   if(p===null&&notes.at(-1)?.p===null)notes.at(-1).d+=d
-  else notes.push(acc==null?{p,d}:{p,d,acc})
+  else{
+   const n=acc==null?{p,d}:{p,d,acc}
+   if(event?.tremolo)n.tremolo=true
+   if(event?.finger!=null)n.finger=event.finger
+   notes.push(n)
+  }
  }
  order.forEach((m,k)=>{
   const len=Math.max(m.len,k===0||m.implicit?0:m.bar)
@@ -310,7 +339,7 @@ export function readXML(text,opts={}){
    if(tied&&e.tieStop&&e.p!==null&&notes.at(-1)?.p===e.p){
     const d=Math.round(t+e.b)-Math.round(t+e.a)
     if(d>0)notes.at(-1).d+=d
-   }else push(e.p,t+e.a,t+e.b,e.acc)
+   }else push(e.p,t+e.a,t+e.b,e.acc,e)
    tied=e.tieStart
    cursor=Math.max(cursor,e.b)
   }
@@ -395,7 +424,7 @@ export function writtenLabel(p,acc,compact=false){
  const a=alter<0?'نصف بيمول':'نصف دييز'
  return name+(sign??(document.documentElement.lang==='en'?(alter<0?' half-flat':' half-sharp'):' '+a))+' '+octave
 }
-export function mark({p,d,acc,beam},x,natural,visible=true){
+export function mark({p,d,acc,beam,tremolo,finger},x,natural,visible=true){
  const len=base(d)
  const dot=(x,y)=>dotted(d)?glyph('E1E7',x,y):''
  if(p===null)return glyph(({16:'E4E3',8:'E4E4',4:'E4E5',2:'E4E6',1:'E4E7'})[len],x-5,len===16?82:92)+dot(x+11,87)
@@ -409,8 +438,13 @@ export function mark({p,d,acc,beam},x,natural,visible=true){
  if(len!==16){
  const sx=x+(up?5.5:-5.5),sy=beam?.y??(y+(up?-34:34))
  out+=line(sx,y,sx,sy)
+ if(tremolo){
+  const cy=sy+(up?1:-1)*(beam||len<=2?17:8)
+  out+='<path class="strokeMark" d="M'+(sx-6)+' '+cy+'l12 -4v5l-12 4Z" fill="currentColor" pointer-events="none"/>'
+ }
  if(len<=2&&!beam)out+=glyph(len===2?(up?'E240':'E241'):(up?'E242':'E243'),sx,sy)
  }
+ if(Number.isInteger(finger)&&finger>=0&&finger<=5)out+='<text x="'+x+'" y="'+Math.max(139,y+19,up?0:(beam?.y??y+34)+17)+'" text-anchor="middle" style="font:16px serif">'+finger+'</text>'
  out+=dot(x+15,y-(s.line%2?0:5)) 
  return out
 }

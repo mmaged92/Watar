@@ -1,7 +1,7 @@
 import {follower} from './follow.js'
 import {midiFile,readMidi} from './midi.js'
 import {hz} from './music.js'
-import {signIcon,writtenLabel,beamSVG,header,showSign} from './notation.js'
+import {signIcon,writtenLabel,beamSVG,repairBar,header,showSign} from './notation.js'
 import {sound} from './beat.js'
 import {sheet} from './sheet.js'
 import {archiveScore,recognize,halfFlatOptions} from './omr.js'
@@ -32,6 +32,9 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  <button id="halfSharp">${signIcon(.5)} نصف دييز</button>
  </div>
  <label>القيمة الزمنية<select id="duration"></select></label>
+ <div class="fixRow"><label><input type="checkbox" id="strokeMark"> شرطة على الساق</label>
+ <label>رقم الإصبع<select id="finger"><option value="">—</option>${options([0,1,2,3,4,5].map(i=>[i,i]))}</select></label></div>
+ <button id="repairBar" hidden></button>
  <div class="fixRow"><button id="previewFix">استماع</button><button id="applyFix" class="primary">حفظ التصحيح</button><button id="undoFix">تراجع</button></div>
  <div class="fixRow"><button id="append">＋ إضافة للنهاية</button><button id="beforeNote">إدراج قبل</button><button id="afterNote">إدراج بعد</button><button id="remove">حذف</button></div>
  <small id="fixResult" role="status"></small>
@@ -188,7 +191,9 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
    $(id).disabled=value===null||value-a+acc<36||value-a+acc>84
    $(id).setAttribute('aria-pressed',String(a===acc))
   }
-  $('applyFix').disabled=!n||(value===n.p&&draftAcc===n.acc&&+$('duration').value===n.d)
+  $('strokeMark').disabled=value===null||+$('duration').value===16
+ $('finger').disabled=value===null
+ $('applyFix').disabled=!n||(!($('strokeMark').checked!==!!n.tremolo||$('finger').value!==String(n.finger??''))&&(value===n.p&&draftAcc===n.acc&&+$('duration').value===n.d))
   $('fixResult').textContent=value===null?'':writtenLabel(value,draftAcc)
  }
  function showFix(){
@@ -201,13 +206,29 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
   const list=values.map((v,i)=>[v,lengths[i]+' · '+v+'/16'])
   if(!values.includes(d))list.unshift([d,'المدة الأصلية · '+d+'/16'])
   $('duration').innerHTML=options(list,d)
+  $('strokeMark').checked=!!n?.tremolo
+  $('finger').value=n?.finger??''
+  const fix=repairBar(parts,score.beats,selected)
+  $('repairBar').hidden=!fix
+  if(fix)$('repairBar').textContent='تصحيح المازورة · ♫ ♫ ♩ · '+fix.notes.map(n=>writtenLabel(n.p,n.acc)).join(' · ')
   for(const id of ['beforeNote','afterNote','remove','applyFix'])$(id).hidden=!n
   $('append').className=n?'':'primary'
   updateFix()
  }
  $('correct').onclick=()=>{stop();pdf.stop();showFix()}
  $('cancelFix').onclick=()=>{$('fixPanel').hidden=true;stop()}
- $('duration').onchange=updateFix
+ $('repairBar').onclick=()=>{
+  const fix=repairBar(parts,score.beats,selected)
+  if(!fix)return
+  snapshot()
+  score.notes.splice(fix.start,6,...fix.notes)
+  selected=fix.start
+  commit()
+ }
+ function marks(){
+  return {tremolo:!$('strokeMark').disabled&&$('strokeMark').checked||undefined,finger:$('finger').disabled||$('finger').value===''?undefined:+$('finger').value}
+ }
+ $('finger').onchange=$('strokeMark').onchange=$('duration').onchange=updateFix
  $('fixPitch').onchange=()=>{draftAcc=undefined;updateFix()}
  for(const [id,delta] of [['lower',-.5],['raise',.5]])$(id).onclick=()=>{
   $('fixPitch').value=draftPitch()+delta
@@ -232,7 +253,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  $('applyFix').onclick=()=>{
   const pitch=draftPitch()
   snapshot()
-  score.notes[selected]={...score.notes[selected],p:pitch,d:+$('duration').value,acc:draftAcc}
+  score.notes[selected]={...score.notes[selected],p:pitch,d:+$('duration').value,acc:draftAcc,...marks()}
   commit();select(selected)
   $('fixResult').textContent='حُفظ التصحيح. اختر نغمة أخرى أو أغلق اللوحة.'
  }
@@ -242,7 +263,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  $('beatsScore').onchange=()=>{snapshot();score.beats=+$('beatsScore').value;commit()}
  $('tempo').onchange=()=>{stop();pdf.stop();score.bpm=tempo();$('tempo').value=score.bpm;save()}
  for(const id of ['append','beforeNote','afterNote','remove'])$(id).onclick=()=>{
-  const note={p:draftPitch(),d:+$('duration').value,acc:draftAcc}
+  const note={p:draftPitch(),d:+$('duration').value,acc:draftAcc,...marks()}
   snapshot()
   if(id==='remove'){
    score.notes.splice(selected,1)
@@ -351,12 +372,16 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  if(mode!==1&&tick%4===0)sound(ctx,mix,time,tick%(score.beats*4)?'n':'a',0)
  const n=score.notes[events.get(tick)]
  if(mode===2||!n||n.p===null)continue
+ const step=n.tremolo?2:n.d
+ for(let delta=0;delta<n.d;delta+=step){
+ const onset=time+delta*unit,span=Math.min(step,n.d-delta)*unit
  const o=ctx.createOscillator(),g=ctx.createGain()
  o.frequency.value=hz(n.p,data.a);o.type='triangle'
- g.gain.setValueAtTime(.0001,time);g.gain.linearRampToValueAtTime(.22,time+.008)
- g.gain.exponentialRampToValueAtTime(.09,time+n.d*unit*.88)
- g.gain.linearRampToValueAtTime(0,time+n.d*unit)
- o.connect(g).connect(mix);o.start(time);o.stop(time+n.d*unit)
+ g.gain.setValueAtTime(.0001,onset);g.gain.linearRampToValueAtTime(.22,onset+.008)
+ g.gain.exponentialRampToValueAtTime(.09,onset+span*.88)
+ g.gain.linearRampToValueAtTime(0,onset+span)
+ o.connect(g).connect(mix);o.start(onset);o.stop(onset+span)
+ }
  }
  }
  function move(){
