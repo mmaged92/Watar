@@ -22,7 +22,52 @@ export function timeline(notes,beats){
  t+=span;left-=span
  }
  })
+ groupBeams(parts)
  return {parts,total:t}
+}
+// Work on display fragments only. One beat in Watar's N/4 grid is four ticks.
+function groupBeams(parts){
+ for(let i=0;i<parts.length;){
+  const first=parts[i],limit=first.t-first.t%4+4
+  let end=i
+  while(end<parts.length){
+   const n=parts[end]
+   if(n.bar!==first.bar||n.p===null||n.d>3||n.t+n.d>limit)break
+   end++
+  }
+  if(end-i<2){i++;continue}
+  const group=parts.slice(i,end)
+  const ys=group.map(n=>122-spelling(n.p,n.acc).line*5)
+  const up=Math.max(...ys)+Math.min(...ys)>184
+  const dy=group.length===2?Math.max(-6,Math.min(6,(ys[1]-ys[0])*.5)):0
+  const start=up?Math.min(...ys)-33-Math.max(0,dy):Math.max(...ys)+33-Math.min(0,dy)
+  group.forEach((n,j)=>{
+   const left=group[j-1],right=group[j+1]
+   const levels=[!left?'begin':!right?'end':'continue']
+   if(n.d===1){
+    const l=left?.d===1,r=right?.d===1
+    levels.push(l&&r?'continue':l?'end':r?'begin':left?'backward hook':'forward hook')
+   }
+   n.beam={up,y:start+(j?dy:0),levels}
+  })
+  i=end
+ }
+}
+export function beamSVG(parts){
+ let svg=''
+ for(let i=0;i<parts.length;i++){
+  const n=parts[i],b=n.beam
+  if(!b)continue
+  b.levels.forEach((kind,level)=>{
+   if(kind==='end')return
+   const next=parts[i+(kind==='backward hook'?-1:1)]
+   const dx=next.x-n.x,dy=next.beam.y-b.y
+   const portion=kind.endsWith('hook')?Math.min(.4,13/Math.abs(dx)):1
+   const x=n.x+(b.up?5.5:-5.5),y=b.y+level*(b.up?7:-7)
+   svg+='<path class="beam" pointer-events="none" stroke="currentColor" stroke-width="4" d="M'+x+' '+y+'l'+dx*portion+' '+dy*portion+'"/>'
+  })
+ }
+ return svg
 }
 const type={16:'whole',8:'half',4:'quarter',2:'eighth',1:'16th'}
 export const dotted=d=>[3,6,12].includes(d)
@@ -31,7 +76,7 @@ export function musicXML(notes,beats,bpm){
  const {parts}=timeline(notes,beats)
  const active=new Map()
  let xml='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Watar</part-name></score-part></part-list><part id="P1">'
- for(const {p,d,bar,t,begin,end,acc} of parts){
+ for(const {p,d,bar,t,begin,end,acc,beam} of parts){
  if(t%(beats*4)===0)active.clear()
  if(t%(beats*4)===0)xml+=(t?'</measure>':'')+'<measure number="'+(bar+1)+'">'
  if(!t)xml+='<attributes><divisions>4</divisions><time><beats>'+beats+'</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><sound tempo="'+bpm+'"/>'
@@ -48,6 +93,7 @@ export function musicXML(notes,beats,bpm){
   if(a||acc===0||active.get(line))xml+='<accidental>'+accNames[a]+'</accidental>'
   active.set(line,a)
  }
+ if(beam)xml+=beam.levels.map((value,i)=>'<beam number="'+(i+1)+'">'+value+'</beam>').join('')
  if(ties.length)xml+='<notations>'+ties.map(t=>'<tied type="'+t+'"/>').join('')+'</notations>'
  xml+='</note>'
  }
@@ -305,12 +351,12 @@ export function writtenLabel(p,acc,compact=false){
  const a=alter<0?'half-flat':'نصف دييز'
  return name+(sign??(document.documentElement.lang==='en'?(alter<0?' half-flat':' half-sharp'):' '+a))+' '+octave
 }
-export function mark({p,d,acc},x,natural){
+export function mark({p,d,acc,beam},x,natural){
  const len=base(d)
  const dot=(x,y)=>dotted(d)?glyph('E1E7',x,y):''
  if(p===null)return glyph(({16:'E4E3',8:'E4E4',4:'E4E5',2:'E4E6',1:'E4E7'})[len],x-5,len===16?82:92)+dot(x+11,87)
  const s=spelling(p,acc),y=122-s.line*5
- const up=y>92
+ const up=beam?.up??(y>92)
  let out=''
  for(let i=122;i<=y;i+=10)out+=line(x-11,i,x+11,i)
  for(let i=62;i>=y;i-=10)out+=line(x-11,i,x+11,i)
@@ -319,9 +365,9 @@ export function mark({p,d,acc},x,natural){
  else if(s.alter||natural||acc===0)out+=glyph(alt,x-20,y)
  out+=glyph(len===16?'E0A2':len===8?'E0A3':'E0A4',x-6,y)
  if(len!==16){
- const sx=x+(up?5.5:-5.5),sy=y+(up?-34:34)
+ const sx=x+(up?5.5:-5.5),sy=beam?.y??(y+(up?-34:34))
  out+=line(sx,y,sx,sy)
- if(len<=2)out+=glyph(len===2?(up?'E240':'E241'):(up?'E242':'E243'),sx,sy)
+ if(len<=2&&!beam)out+=glyph(len===2?(up?'E240':'E241'):(up?'E242':'E243'),sx,sy)
  }
  out+=dot(x+15,y-(s.line%2?0:5)) 
  return out
@@ -354,10 +400,11 @@ export function lineStaff(notes,beats){
   const natural=s&&s.alter===0&&seen.has(s.line)&&seen.get(s.line)!==0
   if(s)seen.set(s.line,s.alter)
   if(s&&(s.alter||natural))x+=12
+  part.x=x
   svg+='<g data-i="'+part.index+'"><rect x="'+(x-24)+'" y="34" width="48" height="120" rx="4"/>'+mark(part,x,natural)+'</g>'
   x+=34+part.d*4
  }
  const size=x+10
  const lines=Array.from({length:5},(_,i)=>line(0,72+i*10,size,72+i*10)).join('')
- return '<svg viewBox="0 30 '+size+' 130" width="'+size+'" height="130" xmlns="http://www.w3.org/2000/svg">'+lines+svg+line(size-2,72,size-2,112)+'</svg>'
+ return '<svg viewBox="0 30 '+size+' 130" width="'+size+'" height="130" xmlns="http://www.w3.org/2000/svg">'+lines+svg+beamSVG(parts)+line(size-2,72,size-2,112)+'</svg>'
 }

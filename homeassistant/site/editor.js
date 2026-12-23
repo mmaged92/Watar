@@ -1,7 +1,7 @@
 import {follower} from './follow.js'
 import {midiFile,readMidi} from './midi.js'
 import {hz} from './music.js'
-import {signIcon,writtenLabel} from './notation.js'
+import {signIcon,writtenLabel,beamSVG} from './notation.js'
 import {sound} from './beat.js'
 import {sheet} from './sheet.js'
 import {archiveScore,recognize,halfFlatOptions} from './omr.js'
@@ -122,6 +122,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  svg+='<g data-idx="'+part.index+'" tabindex="0" role="button" aria-label="'+caption+'"><rect x="'+(width-24)+'" y="8" width="49" height="222" rx="4"/>'+mark(part,width,natural)+'<text class="caption" text-anchor="middle" x="'+width+'" y="248">'+caption+'</text></g>'
  width+=(caption.length>8?84:55)+part.d*2
  }
+ svg+=beamSVG(parts)
  const size=Math.max(width,300)
  const lines=Array.from({length:5},(_,i)=>line(0,72+i*10,size,72+i*10)).join('')
  $('staffLine').innerHTML='<svg width="'+size+'" height="265" xmlns="http://www.w3.org/2000/svg">'+lines+svg+'<text class="sig" x="54" y="89">'+beats+'</text><text class="sig" x="54" y="110">4</text></svg>'
