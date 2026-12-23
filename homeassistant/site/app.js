@@ -2,7 +2,7 @@ import {coach} from './coach.js'
 import {defaults} from './defaults.js'
 import {lab,mountLab,closeLab,data as labData,chooseTool,names as tools} from './lab.js'
 import {studio,mount,showPractice} from './practice.js'
-import {date,total,plan,names,levels} from './model.js'
+import {date,total,rotate,plan,names,levels} from './model.js'
                                    
 const exercises=[
 ['ريشة الصد والرد','اختر وتراً مطلقاً. اعزف ببطء ضربة إلى أسفل ثم ضربة إلى أعلى. كرّر ثماني مرات مع إرخاء المعصم، ثم انتقل إلى الوتر المجاور.'],
@@ -42,10 +42,20 @@ for(const x of routine){
  }
 }
 const findItem=(id       )=>routine.find(x=>x.id===id) 
-const goal=(x         )=>x.minutes?60*x.minutes:targets()[x.id]
+const manualGoal=(x         )=>x.minutes?60*x.minutes:targets()[x.id]
+const pool=()=>routine.filter(x=>state.rotation?.includes(x.id))
+const schedule=()=>state.rotation?rotate(pool(),day):routine
+const goal=(x         )=>state.rotation&&schedule().includes(x)?1800/schedule().length:manualGoal(x)
+const budget=()=>state.rotation?30:+p.minutes
+const progress=()=>state.rotation?schedule().reduce((s,x)=>s+Math.min(seconds(x.id),goal(x)),0):total(log())
+function planner(){
+ return heading('خطة 30 دقيقة')+'<p>اختر تمارينك. نوزّع الوقت بالتساوي على ثلاثة تمارين كحد أقصى يومياً. اختر أربعة أو أكثر لتتغيّر المجموعة كل يوم.</p>'+
+ '<form id="poolForm">'+routine.map(x=>'<div class="poolRow"><label><input type="checkbox" name="pick" value="'+x.id+'" '+(!state.rotation||state.rotation.includes(x.id)?'checked':'')+'>'+esc(x.title)+'</label>'+btn('editItem'+x.id,'تعديل')+'</div>').join('')+
+ '<p><button class="primary">حفظ الخطة</button>'+btn('go2','إلغاء')+(state.rotation?btn('manual','العودة للخطة اليدوية'):'')+'</p></form>'
+}
 let editing=-1
 function rows(){
- return routine.map((x,j)=>{
+ return schedule().map((x,j)=>{
   const s=seconds(x.id),t=goal(x)
   const details=[names[x.id],x.score?'♫ '+x.score.notes.length+' نغمة':'',x.bpm?x.bpm+' نبضة':'',s?fmt(s):''].filter(Boolean).join(' · ')
   return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'←'}</i>`,'line')+(page===2?btn('editItem'+x.id,'تعديل'):'')+'</div>'
@@ -53,12 +63,17 @@ function rows(){
 }
 function dailyPage(){
  const x=findItem(editing)
- if(editing<0)return heading('تدريب اليوم')+btn('addItem','＋ إضافة تمرين','primary')+btn('go4','هدف اليوم · '+p.minutes+' دقيقة')+rows()
+ if(editing===-2)return planner()
+ if(editing<0){
+  const left=Math.max(0,budget()*60-progress())
+  return heading('تدريب اليوم')+'<h2>'+ (left?'الوقت المتبقي · '+fmt(left):'اكتملت خطة اليوم ✓')+'</h2>'+bar(percent(progress(),budget()*60))+
+   '<p>'+(routine.length?btn('planner',state.rotation?'اختيار التمارين · 30 دقيقة':'خطة 30 دقيقة','primary'):'')+btn('addItem','＋ إضافة تمرين')+(state.rotation?'':btn('go4','هدف اليوم · '+p.minutes+' دقيقة'))+'</p>'+rows()
+ }
  const staff=JSON.parse(localStorage.getItem('watarLab')||'{}').staff
  return heading(x?'تعديل التمرين':'تمرين جديد')+`<form id="dailyForm">
  <label>اسم التمرين<input name="title" required maxlength="80" pattern=".*\\S.*" value="${esc(x?.title)}"></label>
  <label>طريقة التدريب (اختياري)<input name="info" maxlength="500" value="${esc(x?.info)}"></label>
- <div class="fields"><label>الدقائق<input name="duration" type="number" required min="1" max="240" value="${x?goal(x)/60:5}"></label>
+ <div class="fields"><label>الدقائق<input name="duration" type="number" required min="1" max="240" value="${x?manualGoal(x)/60:5}"></label>
  <label>سرعة المترونوم<input name="bpm" type="number" required min="30" max="220" value="${x?.bpm||staff?.bpm||80}"></label></div>
  <label>النوتة<select name="sheet">${x?.score?'<option value="keep">الاحتفاظ بالنوتة المرفقة</option>':''}<option value="">بدون نوتة</option>
  ${staff?.notes?.length?'<option value="copy">إرفاق نسخة من النوتة الحالية · '+staff.notes.length+' نغمة</option>':''}</select></label>
@@ -79,12 +94,12 @@ function course(){
  return page===7?heading('اشتراكي في عودلاين')+'<p>سجّل الدخول وشاهد الدروس على موقع عودلاين. عد إلى وتر لتحديث عدد الدروس يدوياً. يُحفظ العدد على هذا المتصفح فقط.</p><form>'+steps.join('')+'<button class="primary">حفظ التقدّم</button></form>':steps[current]
 }
 function home(){
- const n=percent(total(log()),p.minutes*60),next=routine.find(x=>seconds(x.id)<goal(x))?.id??-1
+ const n=percent(progress(),budget()*60),next=schedule().find(x=>seconds(x.id)<goal(x))?.id??-1
  const today=new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long'}).format(new Date())
  return `<article class="spread"><section class="intro"><small>أكاديمية العود المَشرقي · ${levels[p.level]}</small>
  <h1>${p.name?'أهلاً '+esc(p.name)+'،<br>':''}موعدٌ مع العود</h1>
  ${btn(!p.ready?'go4':next<0?'go2':'play'+next,!p.ready?'خصّص خطتك ←':next<0?'تدرّب أكثر ←':n?'تابع التدريب ←':'ابدأ التدريب ←','ink')}</section>
- <section class="practice"><small>${today}</small><h2>تمارين اليوم <b>${fmt(total(log()))} من ${p.minutes} دقيقة</b></h2>${bar(n)}${rows()}</section>
+ <section class="practice"><small>${today}</small><h2>تمارين اليوم <b>${fmt(progress())} من ${budget()} دقيقة</b></h2>${bar(n)}${rows()}</section>
  <section class="foot">${btn('go1','رحلتي التعليمية ←')}<small>${state.done.length} من ${lessons.length} دروس تأسيسية</small>${bar(percent(state.done.length,lessons.length))}${course()}</section></article>`
 }
 function options(k       ,label       ,values         ){
@@ -107,7 +122,7 @@ function stats(){
  let streak=0,start=total(log())?0:1
  while(total(log(date(-start-streak))))streak++
  return heading('تقدّمي')+coach(state,labData,date,total)+`<h2>${fmt(days.reduce((a,d)=>a+total(log(d)),0))} تدريب · ${streak} أيام متتالية</h2>
- <div class="cols"><section><h2>آخر سبعة أيام</h2>${Array.from({length:7},(_,i)=>{const d=date(-i),s=total(log(d));return '<p>'+d+' · '+fmt(s)+'</p>'+bar(percent(s,p.minutes*60))}).join('')}
+ <div class="cols"><section><h2>آخر سبعة أيام</h2>${Array.from({length:7},(_,i)=>{const d=date(-i),s=total(log(d));return '<p>'+d+' · '+fmt(s)+'</p>'+bar(percent(s,budget()*60))}).join('')}
  <p>الأشرطة تقارن وقت التدريب بهدفك اليومي الحالي.</p>
  <details><summary>كل الجلسات اليومية</summary>${days.map(d=>'<p>'+d+' · '+fmt(total(log(d)))+'</p>').join('')}</details></section>
  <aside><h2>المهارات</h2>${names.map((v,i)=>{const r=days.map(d=>log(d)[i]?.r).find(Boolean);return '<p>'+v+' · '+fmt(days.reduce((a,d)=>a+(log(d)[i]?.s||0),0))+'<small>آخر تقييم ذاتي: '+(ratings[r]||'لم تقيّم بعد')+'</small></p>'}).join('')}</aside></div>`
@@ -115,7 +130,7 @@ function stats(){
 function timer(){
  const x=findItem(skill)
  return btn('go2','→ خطة اليوم')+heading(esc(x.title))+'<p>'+esc(x.info)+'</p><div class="clock" dir="ltr"></div>'+bar(0)+
- '<p>الهدف اليومي: '+fmt(goal(x))+'</p>'+btn('toggle',running?'إيقاف مؤقت':'ابدأ المؤقت','primary')+btn('go2','حفظ وعودة')+
+ '<p>الهدف اليومي: '+fmt(goal(x))+'</p>'+(state.rotation&&seconds(skill)>=goal(x)?'<button disabled data-a="toggle">تم التمرين ✓</button>':btn('toggle',running?'إيقاف مؤقت':'ابدأ المؤقت','primary'))+btn('go2','حفظ وعودة')+
  '<h2>كيف كان أداؤك؟</h2>'+ratings.slice(1).map((r,i)=>btn('rate'+(i+1),r,log()[skill]?.r===i+1?'active':'')).join('')+'<p id="note"></p>'
 }
 document.addEventListener('click',e=>{
@@ -174,6 +189,10 @@ function tick(){
  last+=delta*1000
  const today=state.logs[day]??={}
  const entry=today[skill]??={s:0}
+ if(state.rotation&&entry.s+delta>=goal(findItem(skill))){
+  entry.s=Math.max(entry.s,goal(findItem(skill)))
+  running=false;save();render();return
+ }
  entry.s+=delta;save();paint()
 }
 setInterval(tick,250)
@@ -183,10 +202,15 @@ root.addEventListener('submit',e=>{
  e.preventDefault()
  if(page===2){
   const f=new FormData(e.target                   ),old=findItem(editing)
+  if(editing===-2){
+   const ids=f.getAll('pick').map(Number)
+   if(!ids.length)return alert('اختر تمريناً واحداً على الأقل')
+   state.rotation=ids;editing=-1;save();render();scrollTo(0,0);return
+  }
   const score=f.get('sheet')==='keep'?old?.score:f.get('sheet')==='copy'?JSON.parse(localStorage.getItem('watarLab')||'{}').staff:undefined
   const item={id:editing,title:String(f.get('title')).trim(),info:String(f.get('info')),minutes:Number(f.get('duration')),bpm:Number(f.get('bpm')),score}
   if(old)routine[routine.indexOf(old)]=item
-  else {routine.push(item);state.nextItem=editing+1}
+  else {routine.push(item);state.rotation?.push(item.id);state.nextItem=editing+1}
   save();editing=-1;render();scrollTo(0,0);return
  }
  if(page===7){
@@ -221,11 +245,13 @@ root.addEventListener('click',e=>{
  const i=Number(a.match(/\d+$/)?.[0])
  if(a.startsWith('train')){currentTool=i;chooseTool(i);page=9}
  if(a.startsWith('go')){page=i;editing=-1}
+ if(a==='planner')editing=-2
+ if(a==='manual'){delete state.rotation;editing=-1;save()}
  if(a==='addItem')editing=state.nextItem??exercises.length
  if(a.startsWith('editItem'))editing=i
  if(a.startsWith('removeItem')){
   if(!confirm('حذف التمرين من الخطة؟ سيبقى وقت التدريب محفوظاً.'))return
-  routine.splice(routine.indexOf(findItem(i)),1);editing=-1;save()
+  routine.splice(routine.indexOf(findItem(i)),1);if(!pool().length)delete state.rotation;editing=-1;save()
  }
  if(a.startsWith('play')){skill=i;page=5}
  if(a.startsWith('lesson')){lesson=i;page=6}

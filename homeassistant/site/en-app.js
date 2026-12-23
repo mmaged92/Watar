@@ -2,7 +2,7 @@ import {coach} from './en-coach.js'
 import {defaults} from './defaults.js'
 import {lab,mountLab,closeLab,data as labData,chooseTool,names as tools} from './en-lab.js'
 import {studio,mount,showPractice} from './en-practice.js'
-import {date,total,plan,names,levels} from './en-model.js'
+import {date,total,rotate,plan,names,levels} from './en-model.js'
                                    
 const exercises=[
 ['Alternate picking','Choose an open string. Play slowly, alternating downstrokes and upstrokes. Repeat eight times with a relaxed wrist, then move to the next string.'],
@@ -42,10 +42,20 @@ for(const x of routine){
  }
 }
 const findItem=(id       )=>routine.find(x=>x.id===id) 
-const goal=(x         )=>x.minutes?60*x.minutes:targets()[x.id]
+const manualGoal=(x         )=>x.minutes?60*x.minutes:targets()[x.id]
+const pool=()=>routine.filter(x=>state.rotation?.includes(x.id))
+const schedule=()=>state.rotation?rotate(pool(),day):routine
+const goal=(x         )=>state.rotation&&schedule().includes(x)?1800/schedule().length:manualGoal(x)
+const budget=()=>state.rotation?30:+p.minutes
+const progress=()=>state.rotation?schedule().reduce((s,x)=>s+Math.min(seconds(x.id),goal(x)),0):total(log())
+function planner(){
+ return heading('Plan 30 min')+'<p>Choose your exercises. Time is split evenly across up to three exercises each day. Choose four or more for a different set every day.</p>'+
+ '<form id="poolForm">'+routine.map(x=>'<div class="poolRow"><label><input type="checkbox" name="pick" value="'+x.id+'" '+(!state.rotation||state.rotation.includes(x.id)?'checked':'')+'>'+esc(x.title)+'</label>'+btn('editItem'+x.id,'Edit')+'</div>').join('')+
+ '<p><button class="primary">Save plan</button>'+btn('go2','Cancel')+(state.rotation?btn('manual','Use manual plan'):'')+'</p></form>'
+}
 let editing=-1
 function rows(){
- return routine.map((x,j)=>{
+ return schedule().map((x,j)=>{
   const s=seconds(x.id),t=goal(x)
   const details=[names[x.id],x.score?'♫ '+x.score.notes.length+' notes':'',x.bpm?x.bpm+' beats':'',s?fmt(s):''].filter(Boolean).join(' · ')
   return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'→'}</i>`,'line')+(page===2?btn('editItem'+x.id,'Edit'):'')+'</div>'
@@ -53,12 +63,17 @@ function rows(){
 }
 function dailyPage(){
  const x=findItem(editing)
- if(editing<0)return heading('Daily practice')+btn('addItem','＋ Add exercise','primary')+btn('go4','Daily goal · '+p.minutes+' min')+rows()
+ if(editing===-2)return planner()
+ if(editing<0){
+  const left=Math.max(0,budget()*60-progress())
+  return heading('Daily practice')+'<h2>'+ (left?'Time left · '+fmt(left):'Daily plan complete ✓')+'</h2>'+bar(percent(progress(),budget()*60))+
+   '<p>'+(routine.length?btn('planner',state.rotation?'Choose exercises · 30 min':'Plan 30 min','primary'):'')+btn('addItem','＋ Add exercise')+(state.rotation?'':btn('go4','Daily goal · '+p.minutes+' min'))+'</p>'+rows()
+ }
  const staff=JSON.parse(localStorage.getItem('watarLab')||'{}').staff
  return heading(x?'Edit exercise':'New exercise')+`<form id="dailyForm">
  <label>Exercise name<input name="title" required maxlength="80" pattern=".*\\S.*" value="${esc(x?.title)}"></label>
  <label>Instructions (optional)<input name="info" maxlength="500" value="${esc(x?.info)}"></label>
- <div class="fields"><label>Minutes<input name="duration" type="number" required min="1" max="240" value="${x?goal(x)/60:5}"></label>
+ <div class="fields"><label>Minutes<input name="duration" type="number" required min="1" max="240" value="${x?manualGoal(x)/60:5}"></label>
  <label>Metronome tempo<input name="bpm" type="number" required min="30" max="220" value="${x?.bpm||staff?.bpm||80}"></label></div>
  <label>Score<select name="sheet">${x?.score?'<option value="keep">Keep attached score</option>':''}<option value="">No score</option>
  ${staff?.notes?.length?'<option value="copy">Attach a copy of the current score · '+staff.notes.length+' notes</option>':''}</select></label>
@@ -79,12 +94,12 @@ function course(){
  return page===7?heading('My Oudline subscription')+'<p>Sign in and watch lessons on Oudline. Return to Watar to update your lesson count manually. Your count is saved in this browser only.</p><form>'+steps.join('')+'<button class="primary">Save progress</button></form>':steps[current]
 }
 function home(){
- const n=percent(total(log()),p.minutes*60),next=routine.find(x=>seconds(x.id)<goal(x))?.id??-1
+ const n=percent(progress(),budget()*60),next=schedule().find(x=>seconds(x.id)<goal(x))?.id??-1
  const today=new Intl.DateTimeFormat('en-US',{weekday:'long',day:'numeric',month:'long'}).format(new Date())
  return `<article class="spread"><section class="intro"><small>Eastern Oud Academy · ${levels[p.level]}</small>
  <h1>${p.name?'Welcome '+esc(p.name)+',<br>':''}Time for oud</h1>
  ${btn(!p.ready?'go4':next<0?'go2':'play'+next,!p.ready?'Personalize your plan →':next<0?'Practice more →':n?'Resume practice →':'Start practice →','ink')}</section>
- <section class="practice"><small>${today}</small><h2>Daily exercises <b>${fmt(total(log()))} of ${p.minutes} min</b></h2>${bar(n)}${rows()}</section>
+ <section class="practice"><small>${today}</small><h2>Daily exercises <b>${fmt(progress())} of ${budget()} min</b></h2>${bar(n)}${rows()}</section>
  <section class="foot">${btn('go1','My learning journey →')}<small>${state.done.length} of ${lessons.length} introductory lessons</small>${bar(percent(state.done.length,lessons.length))}${course()}</section></article>`
 }
 function options(k       ,label       ,values         ){
@@ -107,7 +122,7 @@ function stats(){
  let streak=0,start=total(log())?0:1
  while(total(log(date(-start-streak))))streak++
  return heading('Progress')+coach(state,labData,date,total)+`<h2>${fmt(days.reduce((a,d)=>a+total(log(d)),0))} of practice · ${streak} days in a row</h2>
- <div class="cols"><section><h2>Last seven days</h2>${Array.from({length:7},(_,i)=>{const d=date(-i),s=total(log(d));return '<p>'+d+' · '+fmt(s)+'</p>'+bar(percent(s,p.minutes*60))}).join('')}
+ <div class="cols"><section><h2>Last seven days</h2>${Array.from({length:7},(_,i)=>{const d=date(-i),s=total(log(d));return '<p>'+d+' · '+fmt(s)+'</p>'+bar(percent(s,budget()*60))}).join('')}
  <p>Bars compare practice time with your current daily goal.</p>
  <details><summary>All daily sessions</summary>${days.map(d=>'<p>'+d+' · '+fmt(total(log(d)))+'</p>').join('')}</details></section>
  <aside><h2>Skills</h2>${names.map((v,i)=>{const r=days.map(d=>log(d)[i]?.r).find(Boolean);return '<p>'+v+' · '+fmt(days.reduce((a,d)=>a+(log(d)[i]?.s||0),0))+'<small>Last self-assessment: '+(ratings[r]||'No rating yet')+'</small></p>'}).join('')}</aside></div>`
@@ -115,7 +130,7 @@ function stats(){
 function timer(){
  const x=findItem(skill)
  return btn('go2','→ Daily plan')+heading(esc(x.title))+'<p>'+esc(x.info)+'</p><div class="clock" dir="ltr"></div>'+bar(0)+
- '<p>Daily goal: '+fmt(goal(x))+'</p>'+btn('toggle',running?'Pause':'Start timer','primary')+btn('go2','Save and return')+
+ '<p>Daily goal: '+fmt(goal(x))+'</p>'+(state.rotation&&seconds(skill)>=goal(x)?'<button disabled data-a="toggle">Exercise complete ✓</button>':btn('toggle',running?'Pause':'Start timer','primary'))+btn('go2','Save and return')+
  '<h2>How did it go?</h2>'+ratings.slice(1).map((r,i)=>btn('rate'+(i+1),r,log()[skill]?.r===i+1?'active':'')).join('')+'<p id="note"></p>'
 }
 document.addEventListener('click',e=>{
@@ -174,6 +189,10 @@ function tick(){
  last+=delta*1000
  const today=state.logs[day]??={}
  const entry=today[skill]??={s:0}
+ if(state.rotation&&entry.s+delta>=goal(findItem(skill))){
+  entry.s=Math.max(entry.s,goal(findItem(skill)))
+  running=false;save();render();return
+ }
  entry.s+=delta;save();paint()
 }
 setInterval(tick,250)
@@ -183,10 +202,15 @@ root.addEventListener('submit',e=>{
  e.preventDefault()
  if(page===2){
   const f=new FormData(e.target                   ),old=findItem(editing)
+  if(editing===-2){
+   const ids=f.getAll('pick').map(Number)
+   if(!ids.length)return alert('Choose at least one exercise')
+   state.rotation=ids;editing=-1;save();render();scrollTo(0,0);return
+  }
   const score=f.get('sheet')==='keep'?old?.score:f.get('sheet')==='copy'?JSON.parse(localStorage.getItem('watarLab')||'{}').staff:undefined
   const item={id:editing,title:String(f.get('title')).trim(),info:String(f.get('info')),minutes:Number(f.get('duration')),bpm:Number(f.get('bpm')),score}
   if(old)routine[routine.indexOf(old)]=item
-  else {routine.push(item);state.nextItem=editing+1}
+  else {routine.push(item);state.rotation?.push(item.id);state.nextItem=editing+1}
   save();editing=-1;render();scrollTo(0,0);return
  }
  if(page===7){
@@ -221,11 +245,13 @@ root.addEventListener('click',e=>{
  const i=Number(a.match(/\d+$/)?.[0])
  if(a.startsWith('train')){currentTool=i;chooseTool(i);page=9}
  if(a.startsWith('go')){page=i;editing=-1}
+ if(a==='planner')editing=-2
+ if(a==='manual'){delete state.rotation;editing=-1;save()}
  if(a==='addItem')editing=state.nextItem??exercises.length
  if(a.startsWith('editItem'))editing=i
  if(a.startsWith('removeItem')){
   if(!confirm('Remove this exercise? Your practice time will be kept.'))return
-  routine.splice(routine.indexOf(findItem(i)),1);editing=-1;save()
+  routine.splice(routine.indexOf(findItem(i)),1);if(!pool().length)delete state.rotation;editing=-1;save()
  }
  if(a.startsWith('play')){skill=i;page=5}
  if(a.startsWith('lesson')){lesson=i;page=6}
