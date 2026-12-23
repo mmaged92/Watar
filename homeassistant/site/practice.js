@@ -10,6 +10,7 @@ const p={bpm:80,beats:4,sub:1,rhythm:-1,count:1,volume:70,halfFlat:'',loop:true,
 const save=()=>localStorage.setItem(KEY,JSON.stringify(p))
 const clickLevel=()=>p.muted?0:p.volume/100
 function updateVolume(){
+ $('#pPercent').textContent=p.volume+'%'
  const mute=$('[data-x=mute]')
  mute.setAttribute('aria-pressed',String(!!p.muted))
  mute.textContent=p.muted?'🔇 تشغيل الصوت':'🔊 كتم'
@@ -44,9 +45,11 @@ export function studio(){
  <small>نبضة في الدقيقة</small>
  <div class="prange" dir="ltr"><span>30</span><input type="range" min="30" max="220" value="${p.bpm}" id="ptempo" aria-label="السرعة"><span>220</span></div>
  
- <details><summary>الميزان والصوت</summary><div class="pchips" id="pmeter">${meters.map(b=>'<button data-meter="'+b+'">'+b+'/4</button>').join('')}</div><label class="pvol">الصوت<input type="range" min="0" max="100" value="${p.volume}" id="pvol"></label><div class="pchips" id="psub">${subs.map(([n,s,t])=>'<button data-sub="'+n+'" title="'+t+'">'+s+'</button>').join('')}</div>
+ <details><summary>الميزان والصوت</summary><div class="pchips" id="pmeter">${meters.map(b=>'<button data-meter="'+b+'">'+b+'/4</button>').join('')}</div><div class="pchips" id="psub">${subs.map(([n,s,t])=>'<button data-sub="'+n+'" title="'+t+'">'+s+'</button>').join('')}</div>
  <label class="prhythm">الإيقاع<select id="prhythm"><option value="-1">نبض منتظم</option>${rhythms.map(([n,b,u],i)=>'<option value="'+i+'">'+n+' · '+b+'/'+u+'</option>').join('')}</select></label>
- </details><div class="pdots" id="pdots" dir="ltr"></div>
+ </details>
+ <div id="pdots" dir="ltr" aria-hidden="true"></div>
+ <label class="pvol">صوت المترونوم<input type="range" min="0" max="100" value="${p.volume}" id="pvol" dir="ltr"><output for="pvol" dir="ltr" id="pPercent">${p.volume}%</output></label>
  <div class="prow"><button class="pbig" data-x="play">▶ المترونوم</button><button data-x="mute" title="كتم صوت المترونوم" aria-pressed="${!!p.muted}">${p.muted?'🔇 تشغيل الصوت':'🔊 كتم'}</button><button data-x="tap">انقر للسرعة</button></div>
  
 </div>
@@ -119,7 +122,14 @@ function animate(){
   const r=pattern(),per=r?r[3].length/r[1]:p.sub
   if(!(e.k%per)){
    const beat=e.k/per
-   $('#pdots').querySelectorAll('i').forEach((d,j)=>d.classList.toggle('on',j===beat))
+   const panels=$('#pdots')
+   panels.querySelector('.active')?.classList.remove('active')
+   const active=panels.children[beat]
+   if(active){
+    active.classList.add('active')
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+     active.animate([{filter:'brightness(1.65)'},{filter:'brightness(1)'}],{duration:190,easing:'ease-out'})
+   }
    if(e.bar<0)$('#pnow').textContent=follow?'عدّ تمهيدي… '+(Math.abs(e.bar)*(r?r[1]:p.beats)-beat):''
   }
  }
@@ -174,7 +184,7 @@ export function stopBeat(){
  follow=null
  if(!document.querySelector('#practice'))return
  $('[data-x=play]').textContent='▶ المترونوم';$('[data-x=along]').textContent='▶ اعزف مع النوتة'
- $('#pdots').querySelectorAll('.on').forEach(d=>d.classList.remove('on'))
+ $('#pdots').querySelector('.active')?.classList.remove('active')
  $('#pstaff').querySelectorAll('g.now').forEach(g=>g.classList.remove('now'))
 }
 
@@ -234,6 +244,10 @@ function position(i){
 }
 function drawScore(){
  seekStart=0
+ if(score&&!loop){
+  p.rhythm=-1;p.beats=score.beats;p.sub=1
+  drawControls()
+ }
  $('#pseek').parentElement.hidden=!score
  if(score){$('#pseek').max=score.notes.length;position(0)}
  const el=$('#pstaff')
@@ -390,7 +404,7 @@ export function mount(log){
  el.onchange=e=>{
   const t=e.target
   if(t.id==='alongDelay')return saveDelay(t)
-  if(t.id==='pseek')return
+  if(t.id==='pseek'||t.id==='pvol')return
   if(t.id==='pfile'&&t.files[0])return upload(t.files[0])
   if(t.id==='prhythm'){p.rhythm=+t.value;if(p.rhythm>=0)p.beats=rhythms[p.rhythm][1]}
   if(t.id==='ploop')p.loop=t.checked
@@ -438,7 +452,7 @@ export function mount(log){
   if(a==='rec')return recorder?stopRec():startRec()
  }
 }
-let daily=null,view=-1,visit=0
+let daily=null,view=-1,visit=0,compactOpen=false,meterOpen=false
 export function showPractice(page,item){
  const el=document.querySelector('#practice')
  if(page===view&&daily===item)return
@@ -451,6 +465,19 @@ export function showPractice(page,item){
   playedFrom=Date.now()
  }
  if(recorder)stopRec()
+ const expand=$('[data-x=expand]'),settings=$('.pmetro details')
+ if(page===11&&view!==11){
+  compactOpen=el.classList.contains('expanded')
+  meterOpen=settings.open
+  el.classList.add('expanded','instrumentPage')
+  expand.hidden=true
+  settings.open=true
+ }else if(view===11&&page!==11){
+  el.classList.remove('instrumentPage')
+  el.classList.toggle('expanded',compactOpen)
+  expand.hidden=false
+  settings.open=meterOpen
+ }
  view=page;daily=item
  el.classList.toggle('daily',!!item)
  el.querySelector('.pgrid').hidden=page!==8&&!item?.score

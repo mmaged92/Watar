@@ -390,18 +390,51 @@ html:lang(en) .pmetro .prow{flex-wrap:wrap}
 .quarterRow button[aria-pressed=true]{background:var(--green);color:var(--bg)}
 .maqKeys button{white-space:nowrap}
 
-.scoreTiming,.scoreTiming label,.delayControl,#scorePulse{display:flex;align-items:center;justify-content:center;gap:8px}
+.scoreTiming,.scoreTiming label,.delayControl,:is(#scorePulse,#pdots){display:flex;align-items:center;justify-content:center;gap:8px}
 .scoreTiming{gap:12px 22px;flex-wrap:wrap;margin:10px 0 14px}
 .scoreTiming label,#practice .delayControl{margin:0;font-weight:600}
 .scoreTiming select,#practice .delayControl select{width:auto;min-width:72px;padding:5px 8px;border:1px solid #92856e70;border-radius:8px}
 .scoreTiming .clickVolume{flex-wrap:wrap;max-width:100%}
 #clickVolume{width:clamp(90px,26vw,165px);padding:0;margin:0;accent-color:var(--green);cursor:pointer}
 #clickPercent{width:4ch;font-size:14px;text-align:center;font-variant-numeric:tabular-nums}
-#scorePulse{box-sizing:border-box;width:min(100%,590px);height:clamp(56px,10vw,82px);gap:4px;padding:6px;margin:0 auto 20px;border:1px solid #a2a4a3;border-radius:15px;background:linear-gradient(#fafafa,#b1b4b5 70%,#eceeed);box-shadow:0 4px 9px #0003}
-#scorePulse i{flex:1;height:100%;border-radius:8px;position:relative;overflow:hidden;background:linear-gradient(#151a1d,#283034);box-shadow:inset 0 0 6px #000}
-#scorePulse i:before{content:"";position:absolute;inset:4px;background:radial-gradient(circle,#889396 1.2px,transparent 1.5px) 0 100%/4px 4px;opacity:.52;clip-path:inset(68% 0 0)}
-#scorePulse i.active{background:#073e40;box-shadow:inset 0 0 12px #0fc8ac80}
-#scorePulse i.active:before{clip-path:none;opacity:1;background-image:radial-gradient(circle,#64ffe3 1.35px,transparent 1.7px)}
-#scorePulse i.active:first-child{background:#583713;box-shadow:inset 0 0 12px #ffb13299}
-#scorePulse i.active:first-child:before{background-image:radial-gradient(circle,#ffcb63 1.35px,transparent 1.7px)}
+:is(#scorePulse,#pdots){box-sizing:border-box;width:min(100%,590px);height:clamp(56px,10vw,82px);gap:4px;padding:6px;margin:0 auto 20px;border:1px solid #a2a4a3;border-radius:15px;background:linear-gradient(#fafafa,#b1b4b5 70%,#eceeed);box-shadow:0 4px 9px #0003}
+:is(#scorePulse,#pdots) i{flex:1;height:100%;border-radius:8px;position:relative;overflow:hidden;background:linear-gradient(#151a1d,#283034);box-shadow:inset 0 0 6px #000}
+:is(#scorePulse,#pdots) i:before{content:"";position:absolute;inset:4px;background:radial-gradient(circle,#889396 1.2px,transparent 1.5px) 0 100%/4px 4px;opacity:.52;clip-path:inset(68% 0 0)}
+:is(#scorePulse,#pdots) i.active{background:#073e40;box-shadow:inset 0 0 12px #0fc8ac80}
+:is(#scorePulse,#pdots) i.active:before{clip-path:none;opacity:1;background-image:radial-gradient(circle,#64ffe3 1.35px,transparent 1.7px)}
+:is(#scorePulse,#pdots) i.active:first-child{background:#583713;box-shadow:inset 0 0 12px #ffb13299}
+:is(#scorePulse,#pdots) i.active:first-child:before{background-image:radial-gradient(circle,#ffcb63 1.35px,transparent 1.7px)}
 .scoreTiming:has(#scoreDelay:disabled)~#scoreStatus{font-size:1.2rem;font-weight:bold}
+
+#practice #pdots{margin:14px auto;flex:1 0 100%;width:100%;height:64px}
+#practice .pvol{display:flex;align-items:center;justify-content:center;gap:8px;margin:8px auto;font-weight:600;color:var(--ink);font-size:13px;flex:1 0 100%}
+#practice #pvol{flex:1;min-width:45px;max-width:185px;width:auto;margin:0;padding:0}
+#pPercent{min-width:4ch;font-variant-numeric:tabular-nums}
+#practice:not(.expanded) #pdots{order:3;height:48px;margin:0;padding:4px;border-radius:11px}
+#practice:not(.expanded) .pvol{order:4;margin:0}
+#practice.instrumentPage{max-width:990px}
+#practice.instrumentPage .instruments{align-items:stretch;gap:18px}
+#practice.instrumentPage .pcard{min-width:0;margin:0}
+#practice.instrumentPage #pdots{height:84px}
+#practice.instrumentPage .ptuner .gauge{max-width:410px;width:100%}
+#practice.instrumentPage .ptuner .pnote{font-size:clamp(36px,5vw,62px)}
+#practice.instrumentPage .pvol{font-size:15px}
+#practice.instrumentPage .pmetro details>summary{display:none}
+#practice.instrumentPage .pmetro .prow{flex-wrap:wrap}
+@media(max-width:780px){
+ header nav,html:lang(en) header nav{grid-template-columns:.82fr 1fr 1.55fr .94fr 1fr .74fr}
+ header nav>button{overflow-wrap:anywhere}
+}
+@media(min-width:781px) and (max-width:1140px){header nav{gap:2px}header nav>button{padding-inline:5px;font-size:14px}}
+@media(max-width:640px){
+ #practice.instrumentPage .instruments{gap:10px}
+ #practice.instrumentPage .instruments .pcard{flex-basis:100%;padding:12px}
+ #practice.instrumentPage .ptuner .gauge{max-width:235px}
+ #practice.instrumentPage .pmetro{display:flex;flex-direction:column}
+ #practice.instrumentPage .pmetro details{order:5}
+ #practice.instrumentPage .pmetro h3{margin:0 0 4px}
+ #practice.instrumentPage #pdots{height:58px;flex:none;margin:2px auto 6px}
+ #practice.instrumentPage .pvol{flex:none}
+ #practice.instrumentPage .prow{margin:2px 0 8px;gap:4px}
+ #practice.instrumentPage .prow button{padding:8px;font-size:14px}
+}
