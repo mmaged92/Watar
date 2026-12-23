@@ -76,7 +76,7 @@ export function archiveScore(score){
  if(!score?.notes?.length)return
  const key='watar-arrangements'
  const items=JSON.parse(localStorage.getItem(key)||'[]')
- const copy={notes:score.notes,beats:score.beats,bpm:score.bpm}
+ const copy={key:score.key,notes:score.notes,beats:score.beats,bpm:score.bpm}
  const signature=JSON.stringify(copy)
  const rest=items.filter(item=>JSON.stringify(item.score)!==signature)
  try{localStorage.setItem(key,JSON.stringify([{date:Date.now(),score:copy},...rest]))}

@@ -251,7 +251,7 @@ function setFollow(v){
  if(v===0){const d=lab();notes=d.staff?.notes||(d.score||[]).map(p=>({p,d:4}));beats=d.staff?.beats||4}
  else{const up=scoreNotes(scales[v-1]);notes=[...up,...up.slice(0,-1).reverse()].map(p=>({p,d:4}));notes.at(-1).d=8}
  if(!notes?.length){$('#fnow').textContent='لا توجد نوتة محفوظة بعد. أضف نغمات من الأدوات ← النوتة.';return}
- try{el.innerHTML=lineStaff(notes,beats)}catch{$('#fnow').textContent='تعذّر رسم هذه النوتة.';return}
+ try{el.innerHTML=lineStaff(notes,beats,v===0?lab().staff?.key:undefined)}catch{$('#fnow').textContent='تعذّر رسم هذه النوتة.';return}
  el.hidden=false;follow={notes};p.beats=beats;p.unit=4;p.pattern='';p.id=-1;p.acc=('a'+'n'.repeat(15)).slice(0,16);p.count=Math.max(p.count,1);save()
  $('#fnow').textContent='اضغط ابدأ. يبدأ المؤشر بعد العدّ التمهيدي.'
 }

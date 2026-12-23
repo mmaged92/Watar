@@ -214,7 +214,7 @@ function say(t){const el=$('#pscoreStatus');if(el)el.textContent=t}
 function loadScore(){
  const d=lab()
  const notes=d.staff?.notes||(d.score||[]).map(n=>({p:n,d:4}))
- score=notes?.length?{notes,beats:d.staff?.beats||4,bpm:d.staff?.bpm||p.bpm}:null
+ score=notes?.length?{notes,key:d.staff?.key,beats:d.staff?.beats||4,bpm:d.staff?.bpm||p.bpm}:null
  drawScore()
 }
 function position(i){
@@ -228,13 +228,13 @@ function drawScore(){
  if(score){$('#pseek').max=score.notes.length;position(0)}
  const el=$('#pstaff')
  if(!score){el.innerHTML='';$('#pnow').textContent='لا توجد نوتة بعد. ارفع ملفاً أو اكتب نوتة في النوتة.';return}
- try{el.innerHTML=lineStaff(score.notes,score.beats)}catch{el.innerHTML='';$('#pnow').textContent='تعذّر رسم هذه النوتة.';return}
+ try{el.innerHTML=lineStaff(score.notes,score.beats,score.key)}catch{el.innerHTML='';$('#pnow').textContent='تعذّر رسم هذه النوتة.';return}
  $('#pnow').textContent=score.notes.filter(n=>n.p!==null).length+' نغمة · '+score.beats+'/4'
 }
 function saveScore(s){
  const d=lab()
  archiveScore(score)
- d.staff={notes:s.notes,beats:s.beats,bpm:s.bpm>=30&&s.bpm<=200?s.bpm:(d.staff?.bpm||80)}
+ d.staff={key:s.key,notes:s.notes,beats:s.beats,bpm:s.bpm>=30&&s.bpm<=200?s.bpm:(d.staff?.bpm||80)}
  localStorage.setItem('watarLab',JSON.stringify(d))
  score={...d.staff}
  if(s.bpm>=30&&s.bpm<=220)tempo(s.bpm)

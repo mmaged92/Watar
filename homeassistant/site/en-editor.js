@@ -1,7 +1,7 @@
 import {follower} from './en-follow.js'
 import {midiFile,readMidi} from './en-midi.js'
 import {hz} from './en-music.js'
-import {signIcon,writtenLabel,beamSVG} from './en-notation.js'
+import {signIcon,writtenLabel,beamSVG,header,showSign} from './en-notation.js'
 import {sound} from './en-beat.js'
 import {sheet} from './en-sheet.js'
 import {archiveScore,recognize,halfFlatOptions} from './en-omr.js'
@@ -99,7 +99,8 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  mic.reset()
  ;({parts,total}=timeline(score.notes,score.beats))
  const beats=score.beats
- let width=100,svg=glyph('E050',6,102)
+ const head=header(beats,score.key)
+ let width=100+head.offset,svg=head.svg
  const alterations=new Map()
  let previous=null
  for(const part of parts){
@@ -108,8 +109,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  width+=10
  }
  const tone=part.p===null?null:spelling(part.p,part.acc)
- const natural=tone&&tone.alter===0&&alterations.get(tone.line)
- if(tone)alterations.set(tone.line,tone.alter)
+ const visible=showSign(tone,alterations,score.key)
  if(previous&&(previous.p%1||part.p%1))width+=12
  part.x=width
  if(tone&&!part.begin){
@@ -119,13 +119,13 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  }
  previous=part
  const caption=part.p===null?'Rest':writtenLabel(part.p,part.acc)
- svg+='<g data-idx="'+part.index+'" tabindex="0" role="button" aria-label="'+caption+'"><rect x="'+(width-24)+'" y="8" width="49" height="222" rx="4"/>'+mark(part,width,natural)+'<text class="caption" text-anchor="middle" x="'+width+'" y="248">'+caption+'</text></g>'
+ svg+='<g data-idx="'+part.index+'" tabindex="0" role="button" aria-label="'+caption+'"><rect x="'+(width-24)+'" y="8" width="49" height="222" rx="4"/>'+mark(part,width,visible,visible)+'<text class="caption" text-anchor="middle" x="'+width+'" y="248">'+caption+'</text></g>'
  width+=(caption.length>8?84:55)+part.d*2
  }
  svg+=beamSVG(parts)
  const size=Math.max(width,300)
  const lines=Array.from({length:5},(_,i)=>line(0,72+i*10,size,72+i*10)).join('')
- $('staffLine').innerHTML='<svg width="'+size+'" height="265" xmlns="http://www.w3.org/2000/svg">'+lines+svg+'<text class="sig" x="54" y="89">'+beats+'</text><text class="sig" x="54" y="110">4</text></svg>'
+ $('staffLine').innerHTML='<svg width="'+size+'" height="265" xmlns="http://www.w3.org/2000/svg">'+lines+svg+'</svg>'
  seekStart=0;$('run').textContent='Play'
  $('seek').max=Math.max(1,score.notes.length)
  $('seek').parentElement.hidden=!score.notes.length
@@ -253,10 +253,10 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
   }
   commit()
  }
- $('undoFix').onclick=()=>{stop();pdf.stop();const prior=undo.pop();Object.assign(score,prior.score);selected=prior.selected;commit();if(selected>=0)select(selected)}
+ $('undoFix').onclick=()=>{stop();pdf.stop();const prior=undo.pop();Object.assign(score,{key:{}},prior.score);selected=prior.selected;commit();if(selected>=0)select(selected)}
  for(const midi of [true,false]) $(midi?"midiOut":"export").onclick=()=>{
  const link=document.createElement('a')
- link.href=URL.createObjectURL(new Blob([(midi?midiFile:musicXML)(score.notes,score.beats,tempo())],{type:midi?'audio/midi':'application/vnd.recordare.musicxml+xml'}))
+ link.href=URL.createObjectURL(new Blob([(midi?midiFile:musicXML)(score.notes,score.beats,tempo(),score.key)],{type:midi?'audio/midi':'application/vnd.recordare.musicxml+xml'}))
  link.download=midi?'watar.mid':'watar.musicxml';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
  }
  function historyList(){
@@ -277,7 +277,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  $('newScore').onclick=()=>{
   try{archiveScore(score)}catch(err){$('omrStatus').textContent=err.message;return}
   snapshot()
-  score.notes=[];selected=-1
+  score.key={};score.notes=[];selected=-1
   $('omrStatus').textContent=''
   $('result').textContent=''
   commit();historyList();showFix()
@@ -285,7 +285,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  function load(imported){
  archiveScore(score);historyList()
  const {warnings=[],...rest}=imported
- snapshot();Object.assign(score,rest,{bpm:rest.bpm>=30&&rest.bpm<=200?rest.bpm:80});selected=0
+ snapshot();Object.assign(score,{key:{}},rest,{bpm:rest.bpm>=30&&rest.bpm<=200?rest.bpm:80});selected=0
  commit()
  return 'Melody opened: '+score.notes.filter(n=>n.p!==null).length+' notes in '+score.beats+'/4. Use Undo to restore the previous version. '+warnings.join(' ')
  }

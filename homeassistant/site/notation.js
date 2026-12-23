@@ -72,14 +72,51 @@ export function beamSVG(parts){
 const type={16:'whole',8:'half',4:'quarter',2:'eighth',1:'16th'}
 export const dotted=d=>[3,6,12].includes(d)
 export const base=d=>dotted(d)?d*2/3:d
-export function musicXML(notes,beats,bpm){
+const flats='BEADGCF',sharps='FCGDAEB'
+function symbol(a,x,y){
+ let out=''
+ const alt={'-2':'E264','-1.5':'E281','-1':'E260','0':'E261','1':'E262','1.5':'E283','2':'E263'}[a]
+ if(Math.abs(a)===.5)out+='<path transform="translate('+(x-15)+' '+y+')" d="'+quarterPath(a)+'" stroke="currentColor" stroke-width="1.45" fill="none"/>'
+ else out+=glyph(alt,x-20,y)
+ return out
+}
+function keyXML(key){
+ const steps=Object.keys(key)
+ if(!steps.length)return ''
+ for(const k of [-1,1]){
+  const order=k<0?flats:sharps
+  if([...order.slice(0,steps.length)].every(l=>key[l]===k))
+   return '<key><fifths>'+k*steps.length+'</fifths></key>'
+ }
+ return '<key>'+steps.map(l=>'<key-step>'+l+'</key-step><key-alter>'+key[l]+'</key-alter>').join('')+'</key>'
+}
+export function header(beats,key={}){
+ let x=50,svg=glyph('E050',6,102)
+ for(const order of [flats,sharps])for(const l of order){
+  const a=key[l]
+  if(!(order===flats?a<0:a>0))continue
+  const y=(order===flats?[92,77,97,82,102,87,107]:[72,87,67,82,97,77,92])[order.indexOf(l)]
+  svg+=symbol(a,x+20,y)
+  x+=16
+ }
+ x+=4
+ svg+='<text class="sig" x="'+x+'" y="89">'+beats+'</text><text class="sig" x="'+x+'" y="110">4</text>'
+ return {svg,offset:x-54}
+}
+export function showSign(s,seen,key={}){
+ if(!s)return false
+ const current=seen.get(s.line)??key[s.letter]??0
+ seen.set(s.line,s.alter)
+ return current!==s.alter
+}
+export function musicXML(notes,beats,bpm,key={}){
  const {parts}=timeline(notes,beats)
  const active=new Map()
  let xml='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>وتر</part-name></score-part></part-list><part id="P1">'
  for(const {p,d,bar,t,begin,end,acc,beam} of parts){
  if(t%(beats*4)===0)active.clear()
  if(t%(beats*4)===0)xml+=(t?'</measure>':'')+'<measure number="'+(bar+1)+'">'
- if(!t)xml+='<attributes><divisions>4</divisions><time><beats>'+beats+'</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><sound tempo="'+bpm+'"/>'
+ if(!t)xml+='<attributes><divisions>4</divisions>'+keyXML(key)+'<time><beats>'+beats+'</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><sound tempo="'+bpm+'"/>'
  xml+='<note>'
  if(p===null)xml+='<rest/>'
  else{
@@ -89,9 +126,8 @@ export function musicXML(notes,beats,bpm){
  const ties=p===null?[]:[...(!begin?['stop']:[]),...(!end?['start']:[])]
  xml+='<duration>'+d+'</duration>'+ties.map(t=>'<tie type="'+t+'"/>').join('')+'<type>'+type[base(d)]+'</type>'+(dotted(d)?'<dot/>':'')
  if(p!==null&&begin){
-  const {alter:a,line}=spelling(p,acc)
-  if(a||acc===0||active.get(line))xml+='<accidental>'+accNames[a]+'</accidental>'
-  active.set(line,a)
+  const tone=spelling(p,acc),a=tone.alter
+  if(showSign(tone,active,key))xml+='<accidental>'+accNames[a]+'</accidental>'
  }
  if(beam)xml+=beam.levels.map((value,i)=>'<beam number="'+(i+1)+'">'+value+'</beam>').join('')
  if(ties.length)xml+='<notations>'+ties.map(t=>'<tied type="'+t+'"/>').join('')+'</notations>'
@@ -122,16 +158,20 @@ export function readXML(text,opts={}){
  const voice=first?.querySelector('voice')?.textContent||'1'
  let div=1,meter=null,bar=null
  const measures=[],keyAcc=new Map()
+ let signature
  for(const m of parts[0].querySelectorAll(':scope > measure')){
   const att=kid(m,'attributes')
   if(att){
    const key=kid(att,'key')
    if(key){
     keyAcc.clear()
+    const fifths=num(key,'fifths')
+    if(Number.isInteger(fifths)&&Math.abs(fifths)<=7)
+     for(const l of (fifths<0?flats:sharps).slice(0,Math.abs(fifths)))keyAcc.set(l,Math.sign(fifths))
     const shifts=key.querySelectorAll('key-alter')
     key.querySelectorAll('key-step').forEach((n,i)=>{
      const a=Number(shifts[i]?.textContent)
-     if(Number.isFinite(a))keyAcc.set(n.textContent.trim(),a)
+     if(/^[A-G]$/.test(n.textContent.trim())&&Math.abs(a)<=2&&Number.isInteger(a*2))keyAcc.set(n.textContent.trim(),a)
     })
    }
    if(kid(att,'divisions'))div=num(att,'divisions')||div
@@ -145,6 +185,10 @@ export function readXML(text,opts={}){
    }
   }
   const info={events:[],forward:false,backward:0,ending:null,endingStop:false,implicit:m.getAttribute('implicit')==='yes',len:0,dc:false,fine:false}
+  const defaults=Object.fromEntries(keyAcc)
+  for(const [l,a] of opts.keys||[])if(/^[A-G]$/.test(l))defaults[l]=a
+  for(const l of opts.halfFlat||'')if('CDEFGAB'.includes(l))defaults[l]=-.5
+  signature??=defaults
   const marked=new Map()
   let pos=0,max=0,last=null
   for(const c of m.children){
@@ -189,11 +233,11 @@ export function readXML(text,opts={}){
       alter=scan??(!Number.isInteger(alter)&&Number.isInteger(written)?alter:written??alter)
       marked.set(where,alter)
      }else if(marked.has(where)&&(!pitch.querySelector('alter')||opts.signs?.size&&Number.isInteger(alter)&&!Number.isInteger(marked.get(where))))alter=marked.get(where)
-     else if(!pitch.querySelector('alter')&&keyAcc.has(step))alter=keyAcc.get(step)
+     else if(!marked.has(where)&&!pitch.querySelector('alter')&&defaults[step]!=null)alter=defaults[step]
      else if(!marked.has(where)&&opts.keys?.has(step)&&Number.isInteger(alter))alter=opts.keys.get(step)
      else if((alter===-1||alter===0)&&opts.halfFlat?.includes(step)&&!marked.has(where)){alter=-0.5;warn.add('صُحّح دليل المقام: '+[...opts.halfFlat].map(x=>({E:'مي',B:'سي',A:'لا',D:'ري'})[x]).join(' و')+' نصف بيمول.')}
      p=12*(1+num(pitch,'octave'))+natural[i]+alter
-     if(alter||sign)acc=alter
+     if(alter||sign||defaults[step]||signature[step])acc=alter
     }else if(!kid(c,'rest'))continue
     const tieStart=[...c.querySelectorAll('tie')].some(t=>t.getAttribute('type')==='start')
     const tieStop=[...c.querySelectorAll('tie')].some(t=>t.getAttribute('type')==='stop')
@@ -284,7 +328,7 @@ export function readXML(text,opts={}){
  if(notes.length>1500){notes.length=1500;warn.add('اقتُصر على أول ١٥٠٠ نغمة.')}
  const per=doc.querySelector('metronome per-minute')
  const bpm=Number(doc.querySelector('sound[tempo]')?.getAttribute('tempo'))||Number(per?.textContent)||0
- return {notes,beats:Math.min(16,Math.max(1,Math.round(meter||4))),bpm:Math.round(bpm),warnings:[...warn]}
+ return {key:signature,notes,beats:Math.min(16,Math.max(1,Math.round(meter||4))),bpm:Math.round(bpm),warnings:[...warn]}
 }
 // Opens a compressed MusicXML (.mxl) zip in the browser.
 export async function unzipMXL(bytes){
@@ -351,7 +395,7 @@ export function writtenLabel(p,acc,compact=false){
  const a=alter<0?'نصف بيمول':'نصف دييز'
  return name+(sign??(document.documentElement.lang==='en'?(alter<0?' half-flat':' half-sharp'):' '+a))+' '+octave
 }
-export function mark({p,d,acc,beam},x,natural){
+export function mark({p,d,acc,beam},x,natural,visible=true){
  const len=base(d)
  const dot=(x,y)=>dotted(d)?glyph('E1E7',x,y):''
  if(p===null)return glyph(({16:'E4E3',8:'E4E4',4:'E4E5',2:'E4E6',1:'E4E7'})[len],x-5,len===16?82:92)+dot(x+11,87)
@@ -360,9 +404,7 @@ export function mark({p,d,acc,beam},x,natural){
  let out=''
  for(let i=122;i<=y;i+=10)out+=line(x-11,i,x+11,i)
  for(let i=62;i>=y;i-=10)out+=line(x-11,i,x+11,i)
- const alt={'-2':'E264','-1.5':'E281','-1':'E260','0':'E261','1':'E262','1.5':'E283','2':'E263'}[s.alter]
- if(Math.abs(s.alter)===.5)out+='<path transform="translate('+(x-15)+' '+y+')" d="'+quarterPath(s.alter)+'" stroke="currentColor" stroke-width="1.45" fill="none"/>'
- else if(s.alter||natural||acc===0)out+=glyph(alt,x-20,y)
+ if(visible&&(s.alter||natural||acc===0))out+=symbol(s.alter,x,y)
  out+=glyph(len===16?'E0A2':len===8?'E0A3':'E0A4',x-6,y)
  if(len!==16){
  const sx=x+(up?5.5:-5.5),sy=beam?.y??(y+(up?-34:34))
@@ -390,18 +432,18 @@ export function scaleStaff(pitches,act,caption,accs=[]){
  return '<div class="staff" dir="ltr"><svg viewBox="0 30 '+size+' 160" width="'+size+'" height="160" xmlns="http://www.w3.org/2000/svg">'+lines+svg+'</svg></div>'
 }
 // A melody on one line with bar lines. Each group carries data-i with the note index so a follower can colour it.
-export function lineStaff(notes,beats){
+export function lineStaff(notes,beats,key={}){
  const {parts}=timeline(notes,beats)
- let x=96,svg=glyph('E050',6,102)+'<text class="sig" x="54" y="89">'+beats+'</text><text class="sig" x="54" y="110">4</text>'
+ const head=header(beats,key)
+ let x=96+head.offset,svg=head.svg
  const seen=new Map()
  for(const part of parts){
   if(part.t%(beats*4)===0){seen.clear();if(part.t){svg+=line(x-16,72,x-16,112);x+=10}}
   const s=part.p===null?null:spelling(part.p,part.acc)
-  const natural=s&&s.alter===0&&seen.has(s.line)&&seen.get(s.line)!==0
-  if(s)seen.set(s.line,s.alter)
-  if(s&&(s.alter||natural))x+=12
+  const visible=showSign(s,seen,key)
+  if(visible)x+=12
   part.x=x
-  svg+='<g data-i="'+part.index+'"><rect x="'+(x-24)+'" y="34" width="48" height="120" rx="4"/>'+mark(part,x,natural)+'</g>'
+  svg+='<g data-i="'+part.index+'"><rect x="'+(x-24)+'" y="34" width="48" height="120" rx="4"/>'+mark(part,x,visible,visible)+'</g>'
   x+=34+part.d*4
  }
  const size=x+10
