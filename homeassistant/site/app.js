@@ -43,22 +43,30 @@ for(const x of routine){
 }
 const findItem=(id       )=>routine.find(x=>x.id===id) 
 const manualGoal=(x         )=>x.minutes?60*x.minutes:targets()[x.id]
+state.rotation??=routine.map(x=>x.id)
 const pool=()=>routine.filter(x=>state.rotation?.includes(x.id))
-const schedule=()=>state.rotation?rotate(pool(),day):routine
-const goal=(x         )=>state.rotation&&schedule().includes(x)?1800/schedule().length:manualGoal(x)
-const budget=()=>state.rotation?30:+p.minutes
-const progress=()=>state.rotation?schedule().reduce((s,x)=>s+Math.min(seconds(x.id),goal(x)),0):total(log())
+function schedule(){
+ const available=pool()
+ const list=rotate(available,day)
+ // Keep started exercises in place while the library grows.
+ if(state.sessionDay!==day)return list
+ const started           =state.sessionIds.map(findItem).filter((x         )=>available.includes(x)&&seconds(x.id)>0)
+ return [...started,...list.filter(x=>!started.includes(x))].slice(0,3)
+}
+const goal=(x         )=>schedule().includes(x)?1800/schedule().length:manualGoal(x)
+const budget=()=>30
+const progress=()=>schedule().reduce((s,x)=>s+Math.min(seconds(x.id),goal(x)),0)
 function planner(){
- return heading('خطة 30 دقيقة')+'<p>اختر تمارينك. نوزّع الوقت بالتساوي على ثلاثة تمارين كحد أقصى يومياً. اختر أربعة أو أكثر لتتغيّر المجموعة كل يوم.</p>'+
- '<form id="poolForm">'+routine.map(x=>'<div class="poolRow"><label><input type="checkbox" name="pick" value="'+x.id+'" '+(!state.rotation||state.rotation.includes(x.id)?'checked':'')+'>'+esc(x.title)+'</label>'+btn('editItem'+x.id,'تعديل')+'</div>').join('')+
- '<p><button class="primary">حفظ الخطة</button>'+btn('go2','إلغاء')+(state.rotation?btn('manual','العودة للخطة اليدوية'):'')+'</p></form>'
+ return btn('go2','→ تدريب اليوم')+heading('مكتبة التمارين')+btn('addItem','＋ إضافة تمرين','primary')+
+ '<p>اختر التمارين التي تريد تدويرها. تُحفظ اختياراتك تلقائياً. اختر أربعة أو أكثر لتتغيّر المجموعة كل يوم.</p>'+
+ routine.map(x=>'<div class="poolRow"><label><input type="checkbox" name="pick" value="'+x.id+'" '+(state.rotation.includes(x.id)?'checked':'')+'>'+esc(x.title)+'</label>'+btn('play'+x.id,'تمرّن')+btn('editItem'+x.id,'تعديل')+'</div>').join('')
 }
 let editing=-1
 function rows(){
  return schedule().map((x,j)=>{
   const s=seconds(x.id),t=goal(x)
   const details=[names[x.id],x.score?'♫ '+x.score.notes.length+' نغمة':'',x.bpm?x.bpm+' نبضة':'',s?fmt(s):''].filter(Boolean).join(' · ')
-  return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'←'}</i>`,'line')+(page===2?btn('editItem'+x.id,'تعديل'):'')+'</div>'
+  return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'←'}</i>`,'line')+'</div>'
  }).join('')
 }
 function dailyPage(){
@@ -66,19 +74,19 @@ function dailyPage(){
  if(editing===-2)return planner()
  if(editing<0){
   const left=Math.max(0,budget()*60-progress())
-  return heading('تدريب اليوم')+'<h2>'+ (left?'الوقت المتبقي · '+fmt(left):'اكتملت خطة اليوم ✓')+'</h2>'+bar(percent(progress(),budget()*60))+
-   '<p>'+(routine.length?btn('planner',state.rotation?'اختيار التمارين · 30 دقيقة':'خطة 30 دقيقة','primary'):'')+btn('addItem','＋ إضافة تمرين')+(state.rotation?'':btn('go4','هدف اليوم · '+p.minutes+' دقيقة'))+'</p>'+rows()
+  return heading('تدريب اليوم')+btn('planner','مكتبة التمارين')+
+   (schedule().length?'<h2>'+(left?'الوقت المتبقي · '+fmt(left):'اكتملت خطة اليوم ✓')+'</h2>'+bar(percent(progress(),1800))+rows():'<p>اختر تمريناً واحداً على الأقل</p>')
  }
  const staff=JSON.parse(localStorage.getItem('watarLab')||'{}').staff
  return heading(x?'تعديل التمرين':'تمرين جديد')+`<form id="dailyForm">
  <label>اسم التمرين<input name="title" required maxlength="80" pattern=".*\\S.*" value="${esc(x?.title)}"></label>
  <label>طريقة التدريب (اختياري)<input name="info" maxlength="500" value="${esc(x?.info)}"></label>
- <div class="fields"><label>الدقائق<input name="duration" type="number" required min="1" max="240" value="${x?manualGoal(x)/60:5}"></label>
+ <div class="fields"><label>دقائق التدريب الحر<input name="duration" type="number" required min="1" max="240" value="${x?manualGoal(x)/60:5}"></label>
  <label>سرعة المترونوم<input name="bpm" type="number" required min="30" max="220" value="${x?.bpm||staff?.bpm||80}"></label></div>
  <label>النوتة<select name="sheet">${x?.score?'<option value="keep">الاحتفاظ بالنوتة المرفقة</option>':''}<option value="">بدون نوتة</option>
  ${staff?.notes?.length?'<option value="copy">إرفاق نسخة من النوتة الحالية · '+staff.notes.length+' نغمة</option>':''}</select></label>
  <small>اكتب أو ارفع نوتة في «النوتة» ثم أرفق نسختها هنا.</small>
- <p><button class="primary">حفظ التمرين</button>${btn('go2','إلغاء')}${x?btn('removeItem'+x.id,'حذف التمرين'):''}</p></form>`
+ <p><button class="primary">حفظ التمرين</button>${btn('planner','إلغاء')}${x?btn('removeItem'+x.id,'حذف التمرين'):''}</p></form>`
 }
 const counts         =state.courseCounts??=[0,0]
 function course(){
@@ -110,7 +118,7 @@ function settings(){
  return heading('خطتي الشخصية')+`<form><label class="integration"><input type="checkbox" name="oudlineEnabled" ${state.showOudline?'checked':''}>إظهار رابط عودلاين في وتر</label>
 <small>اختياري للمشتركين. سجّل الدخول لدى عودلاين وحدّث تقدّمك يدوياً في وتر. إخفاء الرابط يحفظ تقدّمك.</small><h2>بيانات التدريب</h2><div class="fields">${[['name','الاسم'],['experience','منذ متى تعزف؟'],['style','الموسيقى المفضلة'],['tuning','دوزان العود']].map(([k,t])=>`<label>${t}<input name="${k}" maxlength="36" value="${esc(p[k])}"></label>`).join('')}
  ${options('level','مستواي',levels)}${options('goal','أريد التركيز على',names)}
- <label>الدقائق اليومية (من ٦ إلى ٢٤٠)<input type="number" name="minutes" required min="6" max="240" value="${p.minutes}"></label></div>
+ <label>دقائق التدريب الحر<input type="number" name="minutes" required min="6" max="240" value="${p.minutes}"></label></div>
  <h2>تقييم ذاتي</h2><div class="fields">${options('read','أقرأ النوتة',ability)}${options('maq','أفهم المقامات',ability)}${options('ear','أميّز النغمات',ability)}${options('play','أعزف بالسماع',ability)}</div>
  <h2>اختبار عملي اختياري</h2><p>صفّق أربع نبضات متساوية ثم اعزفها على وتر مطلق. غنِّ ثلاث نغمات وحاول تكرارها على العود.</p>
  ${options('test','كيف كان أداؤك؟',['تخطّي الاختبار','صعب','نجحت جزئياً','نجحت بسهولة'])}
@@ -130,7 +138,7 @@ function stats(){
 function timer(){
  const x=findItem(skill)
  return btn('go2','→ خطة اليوم')+heading(esc(x.title))+'<p>'+esc(x.info)+'</p><div class="clock" dir="ltr"></div>'+bar(0)+
- '<p>الهدف اليومي: '+fmt(goal(x))+'</p>'+(state.rotation&&seconds(skill)>=goal(x)?'<button disabled data-a="toggle">تم التمرين ✓</button>':btn('toggle',running?'إيقاف مؤقت':'ابدأ المؤقت','primary'))+btn('go2','حفظ وعودة')+
+ '<p>الهدف اليومي: '+fmt(goal(x))+'</p>'+(schedule().includes(x)&&seconds(skill)>=goal(x)?'<button disabled data-a="toggle">تم التمرين ✓</button>':btn('toggle',running?'إيقاف مؤقت':'ابدأ المؤقت','primary'))+btn('go2','حفظ وعودة')+
  '<h2>كيف كان أداؤك؟</h2>'+ratings.slice(1).map((r,i)=>btn('rate'+(i+1),r,log()[skill]?.r===i+1?'active':'')).join('')+'<p id="note"></p>'
 }
 document.addEventListener('click',e=>{
@@ -182,14 +190,17 @@ function paint(){
  document.querySelector             ('.track div') .style.width=percent(s,goal(findItem(skill)))+'%'
 }
 function tick(){
- if(date()!==day){running=false;day=date();if(page!==4&&page!==8&&page!==9)render();return}
+ if(date()!==day){running=false;day=date();if(page===5){page=2;editing=-1}if(page!==4&&page!==8&&page!==9)render();return}
  if(!running)return
  const delta=Math.floor((Date.now()-last)/1000)
  if(delta<1)return
  last+=delta*1000
  const today=state.logs[day]??={}
  const entry=today[skill]??={s:0}
- if(state.rotation&&entry.s+delta>=goal(findItem(skill))){
+ if(schedule().includes(findItem(skill))){
+  state.sessionIds=schedule().map(x=>x.id);state.sessionDay=day
+ }
+ if(schedule().includes(findItem(skill))&&entry.s+delta>=goal(findItem(skill))){
   entry.s=Math.max(entry.s,goal(findItem(skill)))
   running=false;save();render();return
  }
@@ -197,21 +208,23 @@ function tick(){
 }
 setInterval(tick,250)
 window.addEventListener('pagehide',()=>{closeLab();tick();running=false;if(page===5)render()})
-root.addEventListener('change',()=>{if(page===4)suggest()})
+root.addEventListener('change',e=>{
+ if(page===4)suggest()
+ const box=e.target                    
+ if(page===2&&box.name==='pick'){
+  state.rotation=Array.from(root.querySelectorAll                  ('input[name=pick]:checked'),b=>Number(b.value))
+  save()
+ }
+})
 root.addEventListener('submit',e=>{
  e.preventDefault()
  if(page===2){
   const f=new FormData(e.target                   ),old=findItem(editing)
-  if(editing===-2){
-   const ids=f.getAll('pick').map(Number)
-   if(!ids.length)return alert('اختر تمريناً واحداً على الأقل')
-   state.rotation=ids;editing=-1;save();render();scrollTo(0,0);return
-  }
   const score=f.get('sheet')==='keep'?old?.score:f.get('sheet')==='copy'?JSON.parse(localStorage.getItem('watarLab')||'{}').staff:undefined
   const item={id:editing,title:String(f.get('title')).trim(),info:String(f.get('info')),minutes:Number(f.get('duration')),bpm:Number(f.get('bpm')),score}
   if(old)routine[routine.indexOf(old)]=item
   else {routine.push(item);state.rotation?.push(item.id);state.nextItem=editing+1}
-  save();editing=-1;render();scrollTo(0,0);return
+  save();editing=-2;render();scrollTo(0,0);return
  }
  if(page===7){
  const data=new FormData(e.target                   )
@@ -230,7 +243,7 @@ root.addEventListener('click',e=>{
  if(!a)return
  if(a==='language'){
   tick()
-  sessionStorage.setItem('watarView',JSON.stringify({page,skill,lesson,currentTool}))
+  sessionStorage.setItem('watarView',JSON.stringify({page,skill,lesson,currentTool,library:page===2&&editing===-2}))
   localStorage.setItem('watarLanguage',document.dir==='rtl'?'en':'ar')
   location.reload()
   return
@@ -246,12 +259,12 @@ root.addEventListener('click',e=>{
  if(a.startsWith('train')){currentTool=i;chooseTool(i);page=9}
  if(a.startsWith('go')){page=i;editing=-1}
  if(a==='planner')editing=-2
- if(a==='manual'){delete state.rotation;editing=-1;save()}
+
  if(a==='addItem')editing=state.nextItem??exercises.length
  if(a.startsWith('editItem'))editing=i
  if(a.startsWith('removeItem')){
   if(!confirm('حذف التمرين من الخطة؟ سيبقى وقت التدريب محفوظاً.'))return
-  routine.splice(routine.indexOf(findItem(i)),1);if(!pool().length)delete state.rotation;editing=-1;save()
+  routine.splice(routine.indexOf(findItem(i)),1);state.rotation=state.rotation.filter((id       )=>id!==i);editing=-2;save()
  }
  if(a.startsWith('play')){skill=i;page=5}
  if(a.startsWith('lesson')){lesson=i;page=6}
@@ -268,12 +281,14 @@ const resume=JSON.parse(sessionStorage.getItem('watarView')||'null')
 if(resume){
  sessionStorage.removeItem('watarView')
  ;({page,skill,lesson,currentTool}=resume)
+ if(resume.library)editing=-2
  if(page===8){page=9;currentTool=5}
  if(page===5&&!findItem(skill))page=2
  if(page===9)chooseTool(currentTool)
 }
 render()
 if(window.top===window.self && ['/', '/index.html'].includes(location.pathname) && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js')
+
 
 
 
