@@ -3,7 +3,7 @@ import {follower} from './en-follow.js'
 import {midiFile,readMidi} from './en-midi.js'
 import {hz} from './en-music.js'
 import {signIcon,writtenLabel,beamSVG,repairBar,header,showSign} from './en-notation.js'
-import {sound,delayControl,delaySeconds,saveDelay} from './en-beat.js'
+import {sound,delayControl,countBars,saveDelay} from './en-beat.js'
 import {sheet} from './en-sheet.js'
 import {archiveScore,recognize,halfFlatOptions} from './en-omr.js'
 import {values,base,dotted,spelling,timeline,musicXML,readXML,readAnyXML,glyph,line,mark} from './en-notation.js'
@@ -58,7 +58,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  <details><summary>Previous scores</summary><div id="historyList"></div></details>
  <details><summary>Section and looping</summary>
  <div class="meter"><label class="integration"><input type="checkbox" id="loopNotes">Loop</label></div>
-  <div class="meter"><label>First note<input id="startAt" type="number" min="1" value="1"></label><label>Last note<input id="endAt" type="number" min="1"></label><label>Count-in<select id="lead"><option value="0">None</option><option value="1">1 bar</option><option value="2">2 bars</option></select></label></div>
+  <div class="meter"><label>First note<input id="startAt" type="number" min="1" value="1"></label><label>Last note<input id="endAt" type="number" min="1"></label></div>
  <div class="scoreActions"><button id="run" class="primary">Play</button><button id="rangePlay">Play section</button><button id="fromNote">From selection</button><button id="halt">Stop</button></div></details>
  <details><summary>Import and export</summary><label>MIDI or MusicXML file (compressed or uncompressed)<input id="xml" type="file" accept=".xml,.musicxml,.mxl,.mid,.midi"></label><button id="export">Export MusicXML</button><button id="midiOut">Export MIDI</button><small>The top melody of the first part is used and repeats are expanded. MIDI uses a pitch bend range of two semitones each way.</small><p id="result"></p></details>
  <details><summary>View PDF only</summary><label>Open local sheet music<input type="file" id="pdf" accept="application/pdf"></label><div id="sheet"></div></details></details>`)
@@ -74,13 +74,14 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const clickGain=()=>metro.checked?volume.valueAsNumber/100:0
  function updateClick(){
   $('clickPercent').textContent=volume.value+'%'
+  if(countBus)countBus.gain.setTargetAtTime(volume.valueAsNumber/100,countBus.context.currentTime,.004)
   if(clickBus)clickBus.gain.setTargetAtTime(clickGain(),clickBus.context.currentTime,.004)
  }
  volume.oninput=()=>{
   localStorage.setItem('watar-click-volume',volume.value)
   updateClick()
  }
- let clickBus=null
+ let clickBus=null,countBus=null
  metro.checked=localStorage.getItem('watar-score-click')!=='0'
  updateClick()
  metro.onchange=()=>{
@@ -126,7 +127,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  function stop(){
  assessment=null
  endTake()
- output=null;clickBus=null;pulseAt(-1)
+ output=null;clickBus=null;countBus=null;pulseAt(-1)
  $('scoreDelay').disabled=false
  mic.end()
  clearInterval(interval);cancelAnimationFrame(frame);audio?.close();audio=null
@@ -390,6 +391,9 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  const mix=output=ctx.createGain()
  mix.gain.value=muted?0:1
  mix.connect(ctx.destination)
+ const count=countBus=ctx.createGain()
+ count.gain.value=volume.valueAsNumber/100
+ count.connect(ctx.destination)
  const clicks=clickBus=ctx.createGain()
  clicks.gain.value=clickGain()
  clicks.connect(ctx.destination)
@@ -402,7 +406,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  if(audio!==ctx)return
  const origin=parts.find(p=>p.index===index).t
   const endTick=parts.find(p=>p.index===endIndex)?.t??total
- const unit=15/tempo(),span=endTick-origin,lead=Math.max(timed?1:0,+$('lead').value)*score.beats,delay=delaySeconds(),ready=ctx.currentTime+(delay||.08),start=ready+lead*4*unit
+ const unit=15/tempo(),span=endTick-origin,lead=Math.max(timed?1:0,countBars())*score.beats,ready=ctx.currentTime+.08,start=ready+lead*4*unit
  $('scoreDelay').disabled=true
  assessment=review
  review?.start(start)
@@ -418,7 +422,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  if(cursor>=(round+1)*span&&!repeat())break
  if(cursor<0){
  const t=start+cursor*unit
- if(t>=ctx.currentTime)sound(ctx,clicks,t,cursor%(score.beats*4)?'n':'a',0)
+ if(t>=ctx.currentTime)sound(ctx,count,t,cursor%(score.beats*4)?'n':'a',0)
  cursor+=4;continue
  }
  const tick=origin+cursor%span,time=start+cursor*unit
@@ -442,15 +446,9 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  function move(){
  if(ctx.currentTime<start){
  $('needle').hidden=true
- if(delay&&ctx.currentTime<ready){
-  $('scoreStatus').textContent='Get ready · '+Math.ceil(ready-ctx.currentTime)+' sec'
- }else{
- if(lead&&ctx.currentTime>=ready){
-  const countBeat=Math.floor((ctx.currentTime-ready)/(4*unit))
-  pulseAt(countBeat%score.beats,'lead'+countBeat)
- }
- $('scoreStatus').textContent=lead?'Get ready · '+Math.min(lead,Math.ceil((start-ctx.currentTime)/(4*unit))):'Get ready'
- }
+ const beat=Math.max(0,Math.floor((ctx.currentTime-ready)/(4*unit)))
+ if(lead&&ctx.currentTime>=ready)pulseAt(beat%score.beats,'lead'+beat)
+ $('scoreStatus').textContent=lead?'Get ready · '+(Math.floor(beat/score.beats)+1)+' / '+(lead/score.beats)+' · '+(beat%score.beats+1)+' / '+score.beats:'Get ready'
  frame=requestAnimationFrame(move);return
  }
  beginTake(tempo())

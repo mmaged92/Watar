@@ -1,12 +1,12 @@
 // One practice screen: tuner, metronome, a score to follow, and recording, sharing one audio clock and one microphone.
-import {rhythms,clamp,sound,delayControl,delaySeconds,saveDelay} from './en-beat.js'
+import {rhythms,clamp,sound,delayControl,countBars,saveDelay} from './en-beat.js'
 import {label,hz,cents,detect} from './en-music.js'
 import {lineStaff,writtenLabel} from './en-notation.js'
 import {matcher} from './en-follow.js'
 import {archiveScore,openScore,halfFlatOptions} from './en-omr.js'
 
 const KEY='watar-practice'
-const p={bpm:80,beats:4,sub:1,rhythm:-1,count:1,volume:70,halfFlat:'',loop:true,autoRec:false,...JSON.parse(localStorage.getItem(KEY)||'{}')}
+const p={bpm:80,beats:4,sub:1,rhythm:-1,volume:70,halfFlat:'',loop:true,autoRec:false,...JSON.parse(localStorage.getItem(KEY)||'{}')}
 const save=()=>localStorage.setItem(KEY,JSON.stringify(p))
 const clickLevel=()=>p.muted?0:p.volume/100
 function updateVolume(){
@@ -69,7 +69,7 @@ export function studio(){
  <strong id="pnow"></strong>
  <div class="prow"><button class="pbig" data-x="along">▶ Play along</button>${delayControl('alongDelay')}<label class="integration"><input type="checkbox" id="ploop">Loop</label></div>
  <small id="psum"></small><details><summary>Import and practice options</summary><div class="prow"><label>Pages<input id="ppages" placeholder="All" maxlength="20" inputmode="numeric"></label>
-  <label>Quarter tones<select id="phalf">${halfFlatOptions}</select></label><label class="integration"><input type="checkbox" id="pauto">Record as I play</label><label>Count-in<select id="pcount"><option value="0">None</option><option value="1">1 bar</option><option value="2">2 bars</option></select></label></div></details>
+  <label>Quarter tones<select id="phalf">${halfFlatOptions}</select></label><label class="integration"><input type="checkbox" id="pauto">Record as I play</label></div></details>
 </div>
 </div>
 <div class="prec" hidden>
@@ -104,7 +104,7 @@ function drawControls(){
  $('#prhythm').value=p.rhythm
  const n=r?r[1]:p.beats
  $('#pdots').innerHTML=Array.from({length:n},(_,i)=>'<i'+(i?'':' class="first"')+'></i>').join('')
- $('[data-x=along]').classList.toggle('willRecord',p.autoRec);$('#ploop').checked=p.loop;$('#pauto').checked=p.autoRec;$('#pcount').value=p.count;$('#phalf').value=p.halfFlat
+ $('[data-x=along]').classList.toggle('willRecord',p.autoRec);$('#ploop').checked=p.loop;$('#pauto').checked=p.autoRec;$('#phalf').value=p.halfFlat
 }
 function schedule(){
  if(next<ctx.currentTime)next=ctx.currentTime+.01
@@ -117,7 +117,6 @@ function schedule(){
 }
 function animate(){
  const t=ctx.currentTime
- if(follow&&t<readyAt)$('#pnow').textContent='Get ready · '+Math.ceil(readyAt-t)+' sec'
  if(follow&&pendingRec&&t>=readyAt){pendingRec=false;startRec()}
  let e
  while(queue.length&&queue[0].time<=t)e=queue.shift()
@@ -161,11 +160,10 @@ async function play(along=false){
    $('#alongDelay').disabled=true
   }
   bus=ctx.createGain();bus.gain.value=clickLevel();bus.connect(ctx.destination)
-  queue=[];k=0;bar=along?-p.count:0;next=ctx.currentTime+.08
-  const delay=along?delaySeconds():0
-  if(delay)next=ctx.currentTime+delay
-  readyAt=next
-  start=next+(along?p.count*p.beats*60/p.bpm:0);playedFrom=Date.now()+delay*1000
+  const bars=along?countBars():0
+  queue=[];k=0;bar=-bars;next=ctx.currentTime+.08
+  start=next+bars*p.beats*60/p.bpm
+  readyAt=start;playedFrom=Date.now()
   schedule();loop=setInterval(schedule,25);cancelAnimationFrame(frame);animate()
   $('[data-x=play]').textContent='■ Stop';if(along)$('[data-x=along]').textContent='■ Stop'
  }catch{stopBeat();say('Could not start audio. Check browser settings.')}
@@ -454,7 +452,7 @@ export function mount(log){
   if(t.id==='prhythm'){p.rhythm=+t.value;if(p.rhythm>=0)p.beats=rhythms[p.rhythm][1]}
   if(t.id==='ploop')p.loop=t.checked
   if(t.id==='pauto')p.autoRec=t.checked
-  if(t.id==='pcount')p.count=+t.value
+  
   if(t.id==='phalf')p.halfFlat=t.value
   save();drawControls()
   if(loop&&t.id==='prhythm')play(!!follow)

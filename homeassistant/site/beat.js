@@ -1,9 +1,10 @@
-export const delaySeconds=()=>Math.min(30,Math.max(0,Math.round(Number(localStorage.getItem('watar-start-delay')??3)||0)))
+export const countBars=()=>Math.min(8,Math.max(0,Math.round(Number(localStorage.getItem('watar-count-bars')??2)||0)))
 export function delayControl(id){
- return '<label class="delayControl">تأخير البدء <select id="'+id+'">'+Array.from({length:31},(_,i)=>'<option value="'+i+'" '+(i===delaySeconds()?'selected':'')+'>'+(i?i+' ث':'بدون')+'</option>').join('')+'</select></label>'
+ const bars=countBars()
+ return '<label class="delayControl">العدّ التمهيدي <select id="'+id+'">'+Array.from({length:9},(_,i)=>'<option value="'+i+'" '+(i===bars?'selected':'')+'>'+(['بدون','مازورة','مازورتان'][i]||i+' مازورات')+'</option>').join('')+'</select></label>'
 }
 export function saveDelay(input){
- localStorage.setItem('watar-start-delay',input.value)
+ localStorage.setItem('watar-count-bars',input.value)
  for(const field of document.querySelectorAll('.delayControl select'))field.value=input.value
 }
 export const rhythms=[
