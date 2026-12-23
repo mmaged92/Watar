@@ -150,6 +150,7 @@ ${btn('go2','Daily practice',[2,5].includes(page)?'active':'')}
   main.insertAdjacentHTML('afterbegin',studio())
   mount((seconds       )=>{const today=state.logs[date()]??={};const entry=today[1]??={s:0};entry.s+=seconds;save()})
  }
+ if(page===5)main.querySelector('[data-a=toggle]') .nextElementSibling .after(main.querySelector('#practice') )
  showPractice(page,page===5?findItem(skill):null,scorePage)
  if(page===9)mountLab();if(page===5)paint()
  if(page===4)suggest()

@@ -504,15 +504,16 @@ let daily=null,view=-1,visit=0
 export function showPractice(page,item,scorePage=false){
  const el=document.querySelector('#practice')
  const full=page===11
- el.hidden=!(full||scorePage||item?.score)
+ el.hidden=!(full||scorePage||item)
  $('.prec').hidden=!scorePage
  if(!scorePage)$('#scoreAutoRec').checked=false
  el.classList.toggle('instrumentPage',full)
  el.classList.toggle('scoreTuner',scorePage)
  el.classList.add('expanded')
- $('.instruments').hidden=!full&&!scorePage
- $('.pmetro').hidden=!full
- $('.pmetro details').open=full
+ $('.instruments').hidden=!full&&!scorePage&&!item
+ $('.ptuner').hidden=!!item
+ $('.pmetro').hidden=!full&&!item
+ if(page!==view||daily!==item)$('.pmetro details').open=full
  if(!scorePage&&!full&&page!==8&&!item?.score)stopMic()
  if(page===view&&daily===item)return
  visit++

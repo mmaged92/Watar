@@ -460,6 +460,31 @@ html:lang(en) .pmetro .prow{flex-wrap:wrap}
 #recordStatus{text-align:center}
 #recordLibrary{border-block:1px solid var(--line);padding:12px 0}
 .scoreActions .integration{margin:0 4px}
+#practice.daily{margin:20px auto}
+#practice.daily .pmetro{display:grid;grid-template-columns:1fr 1fr;gap:8px 20px;align-items:center}
+#practice.daily .pmetro h3,#practice.daily .pmetro small{margin:0}
+#practice.daily .pbpm{grid-column:1;grid-row:2}
+#practice.daily .pbpm output{font-size:40px}
+#practice.daily .prange{grid-column:1;grid-row:3;margin:0}
+#practice.daily .pmetro small{grid-column:1;grid-row:4}
+#practice.daily #pdots{grid-column:2;grid-row:1/3;margin:0}
+#practice.daily .pvol{grid-column:2;grid-row:3;margin:0;min-width:0}
+#practice.daily .pmetro .prow{grid-column:1/-1;grid-row:5;margin:0;gap:8px}
+#practice.daily .pmetro details{grid-column:1/-1;grid-row:6}
+@media(max-width:640px){
+ #practice.daily .instruments .pmetro{display:flex;flex-direction:column;gap:6px;padding:12px}
+ #practice.daily .pmetro details{order:5;width:100%}
+ #practice.daily #pdots{height:54px;flex:none}
+ #practice.daily .pvol,#practice.daily .prange{flex:none;width:100%}
+ #practice.daily .pmetro .prow button{font-size:14px;padding:7px 9px}
+ #practice.daily .pmetro .prow{order:-1;margin:0}
+ #practice.daily .pmetro h3{display:none}
+ #practice.daily #pdots{order:-1}
+}
+main:has(#practice.daily){padding-top:12px}
+main:has(#practice.daily)>.clock{margin:10px 0;line-height:1.1}
+main:has(#practice.daily)>h1{margin:6px 0 10px}
+main:has(#practice.daily)>p{margin:8px 0;line-height:1.65}
 
 .takeRating{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .takeRating>div{background:color-mix(in srgb,var(--green) 8%,var(--bg));padding:12px;border-radius:14px;text-align:center;font-weight:600}
