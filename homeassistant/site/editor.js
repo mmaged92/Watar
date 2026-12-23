@@ -9,12 +9,13 @@ import {archiveScore,recognize,halfFlatOptions} from './omr.js'
 import {values,base,dotted,spelling,timeline,musicXML,readXML,readAnyXML,glyph,line,mark} from './notation.js'
 const options=(arr,v)=>arr.map(([n,t])=>'<option value="'+n+'" '+(n===v?'selected':'')+'>'+t+'</option>').join('')
 const lengths=['مستديرة','بيضاء منقوطة','بيضاء','سوداء منقوطة','سوداء','ذات سن منقوطة','ذات سن','ذات سنّين']
+import {rastScore} from './rast.js'
 export function editor(el,data,save,bpm,tempo,inputFactory){
  const $=s=>el.querySelector('#'+s)
  const score=data.staff??={notes:(data.score||[]).map(p=>({p,d:4})),beats:4,bpm:80}
  const pitches=Array.from({length:97},(_,i)=>[36+i/2,writtenLabel(36+i/2)])
  el.insertAdjacentHTML('beforeend',`<div class="scoreTop"><div class="meter">${bpm}<label>الميزان<select id="beatsScore">${options(Array.from({length:16},(_,i)=>[i+1,(i+1)+'/4']),score.beats)}</select></label></div>
- <div class="omr"><button id="newScore">＋ نوتة جديدة</button><label class="primary">رفع نوتة PDF<input id="omr" type="file" accept="application/pdf,image/png,image/jpeg"></label>
+ <div class="omr"><button id="rastScore">سماعي دارج راست · 2</button><button id="newScore">＋ نوتة جديدة</button><label class="primary">رفع نوتة PDF<input id="omr" type="file" accept="application/pdf,image/png,image/jpeg"></label>
  </div></div><details class="importOptions"><summary>خيارات الرفع</summary><div class="meter"><label>الصفحات<input id="omrPages" placeholder="الكل" inputmode="numeric" maxlength="20"></label>
  <label>ربع التون في دليل المقام<select id="omrKey">${halfFlatOptions}</select></label></div>
  <small>يفحص المدرّج بحثاً عن نصف بيمول ونصف دييز. راجع العلامات بعد الرفع واضغط على أي نغمة لتصحيحها.</small></details>
@@ -134,7 +135,8 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  }
  function scroll(x){
  const pane=$('scoreScroll')
- if(x<pane.scrollLeft+22||x>pane.scrollLeft+pane.clientWidth-40)pane.scrollLeft=Math.max(0,x-85)
+ const left=$('staffHeader').getBoundingClientRect().width+24
+ if(x<pane.scrollLeft+left||x>pane.scrollLeft+pane.clientWidth-40)pane.scrollLeft=Math.max(0,x-left-10)
  }
  function draw(){
  mic.reset()
@@ -143,7 +145,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  pulse.innerHTML='<i></i>'.repeat(beats)
  pulse.dataset.beat=-1
  const head=header(beats,score.key)
- let width=100+head.offset,svg=head.svg
+ let width=100+head.offset,svg=''
  const alterations=new Map()
  let previous=null
  for(const part of parts){
@@ -168,7 +170,8 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  svg+=beamSVG(parts)
  const size=Math.max(width,300)
  const lines=Array.from({length:5},(_,i)=>line(0,72+i*10,size,72+i*10)).join('')
- $('staffLine').innerHTML='<svg width="'+size+'" height="265" xmlns="http://www.w3.org/2000/svg">'+lines+svg+'</svg>'
+ $('staffLine').innerHTML='<svg width="'+size+'" height="265" xmlns="http://www.w3.org/2000/svg">'+lines+svg+'</svg>'+
+ '<svg id="staffHeader" width="'+(75+head.offset)+'" height="265">'+lines+head.svg+'</svg>'
  seekStart=0;$('run').textContent='تشغيل'
  $('seek').max=Math.max(1,score.notes.length)
  $('seek').parentElement.hidden=!score.notes.length
@@ -350,6 +353,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  commit()
  return 'تم فتح اللحن: '+score.notes.filter(n=>n.p!==null).length+' نغمة بميزان '+score.beats+'/4. استخدم تراجع لاستعادة السابق. '+warnings.join(' ')
  }
+ $('rastScore').onclick=()=>{ $('omrStatus').textContent=load(rastScore())+' · A → B → B → A' }
  $('omr').onchange=async e=>{
  const f=e.target.files[0],input=e.target,status=$('omrStatus');input.value=''
  if(!f)return

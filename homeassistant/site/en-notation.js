@@ -16,7 +16,7 @@ export function repairBar(parts,beats,index){
  const bar=parts.find(p=>p.index===index)?.bar
  const row=parts.filter(p=>p.bar===bar)
  if(row.map(p=>p.d).join()!=='1,2,1,2,4,2'||row.some((n,i)=>!n.begin||!n.end||(n.p===null)!==(i===5)))return
- const notes=row.slice(0,5).map(({p,acc,finger,tremolo},i)=>({p,acc,finger,tremolo,d:i===4?4:2}))
+ const notes=row.slice(0,5).map(({p,acc,finger,tremolo,upBow},i)=>({p,acc,finger,tremolo,upBow,d:i===4?4:2}))
  if(notes.map(n=>spelling(n.p,n.acc).letter).join('')==='CBAGF'){
   const b=notes[1]
   b.p=b.p-spelling(b.p,b.acc).alter-1
@@ -28,12 +28,12 @@ export function repairBar(parts,beats,index){
 export function timeline(notes,beats){
  let t=0
  const parts=[],bars=beats*4
- notes.forEach(({p,d,acc,tremolo,finger},index)=>{
+ notes.forEach(({p,d,acc,tremolo,finger,upBow},index)=>{
  let left=d
  while(left>0){
  const span=values.find(v=>v<=left&&v<=bars-t%bars)
  if(!span)throw Error('Unsupported duration')
- parts.push({p,tremolo,finger:left===d?finger:undefined,d:span,acc,index,t,begin:left===d,end:span===left,bar:Math.floor(t/bars)})
+ parts.push({p,tremolo,upBow:left===d&&upBow,finger:left===d?finger:undefined,d:span,acc,index,t,begin:left===d,end:span===left,bar:Math.floor(t/bars)})
  t+=span;left-=span
  }
  })
@@ -128,7 +128,7 @@ export function musicXML(notes,beats,bpm,key={}){
  const {parts}=timeline(notes,beats)
  const active=new Map()
  let xml='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Watar</part-name></score-part></part-list><part id="P1">'
- for(const {p,d,bar,t,begin,end,acc,beam,tremolo,finger} of parts){
+ for(const {p,d,bar,t,begin,end,acc,beam,tremolo,finger,upBow} of parts){
  if(t%(beats*4)===0)active.clear()
  if(t%(beats*4)===0)xml+=(t?'</measure>':'')+'<measure number="'+(bar+1)+'">'
  if(!t)xml+='<attributes><divisions>4</divisions>'+keyXML(key)+'<time><beats>'+beats+'</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><sound tempo="'+bpm+'"/>'
@@ -148,6 +148,7 @@ export function musicXML(notes,beats,bpm,key={}){
  let marks=ties.map(t=>'<tied type="'+t+'"/>').join('')
  if(tremolo&&p!==null)marks+='<ornaments><tremolo type="single">1</tremolo></ornaments>'
  if(Number.isInteger(finger)&&finger>=0&&finger<=5)marks+='<technical><fingering>'+finger+'</fingering></technical>'
+ if(upBow&&p!==null)marks+='<technical><up-bow/></technical>'
  if(marks)xml+='<notations>'+marks+'</notations>'
  xml+='</note>'
  }
@@ -307,6 +308,7 @@ export function readXML(text,opts={}){
     }
     const event={p,acc,a:start/div*4,b:(start+dur)/div*4,tieStart,tieStop}
     if(p!==null){
+     if(c.querySelector('technical up-bow'))event.upBow=true
      const stroke=c.querySelector('notations tremolo')
      if(opts.slashes?.has(c)||stroke&&['single',null].includes(stroke.getAttribute('type'))&&Number(stroke.textContent)===1)event.tremolo=true
      const f=c.querySelector('technical fingering')?.textContent.trim()
@@ -373,6 +375,7 @@ export function readXML(text,opts={}){
   if(d<=0)return
   // Printed rests retain their own positions and durations.
   const n=acc==null?{p,d}:{p,d,acc}
+  if(event?.upBow)n.upBow=true
   if(event?.tremolo)n.tremolo=true
   if(event?.finger!=null)n.finger=event.finger
   notes.push(n)
@@ -471,7 +474,7 @@ export function writtenLabel(p,acc,compact=false){
  const a=alter<0?'half-flat':'نصف دييز'
  return name+(sign??(document.documentElement.lang==='en'?(alter<0?' half-flat':' half-sharp'):' '+a))+' '+octave
 }
-export function mark({p,d,acc,beam,tremolo,finger},x,natural,visible=true){
+export function mark({p,d,acc,beam,tremolo,finger,upBow},x,natural,visible=true){
  const len=base(d)
  const dot=(x,y)=>dotted(d)?glyph('E1E7',x,y):''
  if(p===null)return glyph(({16:'E4E3',8:'E4E4',4:'E4E5',2:'E4E6',1:'E4E7'})[len],x-5,len===16?82:92)+dot(x+11,87)
@@ -492,6 +495,7 @@ export function mark({p,d,acc,beam,tremolo,finger},x,natural,visible=true){
  if(len<=2&&!beam)out+=glyph(len===2?(up?'E240':'E241'):(up?'E242':'E243'),sx,sy)
  }
  if(Number.isInteger(finger)&&finger>=0&&finger<=5)out+='<text x="'+x+'" y="'+Math.max(139,y+19,up?0:(beam?.y??y+34)+17)+'" text-anchor="middle" style="font:16px serif">'+finger+'</text>'
+ if(upBow)out+='<path d="M'+(x-5)+' 40l5 13 5 -13" fill="none" stroke="currentColor" stroke-width="1.6"/>'
  out+=dot(x+15,y-(s.line%2?0:5)) 
  return out
 }

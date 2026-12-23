@@ -96,7 +96,10 @@ meter,progress{accent-color:var(--green)}
 #perBar{width:62px}
 
 #scoreScroll{position:relative;overflow-x:auto;border-block:1px solid var(--line);margin-block:12px;background:var(--bg)}
-#staffLine{width:max-content}
+#staffLine{width:max-content;display:grid}
+#staffLine svg{grid-area:1/1}
+#staffHeader{position:sticky;left:0;z-index:1;background:inherit;overflow:hidden}
+#scoreScroll #staffLine{background:inherit}
 #staffLine svg{display:block;font:40px Bravura;fill:currentColor;color:var(--ink)}
 #staffLine .sig{font:bold 22px Georgia;text-anchor:middle}
 #staffLine .caption{font:11px Cairo;direction:rtl}
