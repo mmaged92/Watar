@@ -153,6 +153,43 @@ export function musicXML(notes,beats,bpm,key={}){
  }
  return xml+(parts.length?'</measure>':'')+'</part></score-partwise>'
 }
+// Restrict optical repairs to incomplete 3/4 rhythms with independent visual evidence.
+function checkPrintedBar(info,{kind,tones},defaults){
+ const events=info.events
+ const pitches=events.filter(e=>e.p!==null)
+ const matches=(e,t)=>t&&spelling(e.p,e.acc).line===t.line
+ if(kind==='rests'&&pitches.length===0&&events.length===2&&events.every(e=>e.b-e.a===4)){
+  const {line}=tones[0],i=(line+70)%7,acc=defaults['CDEFGAB'[i]]??0
+  events.unshift({p:60+12*Math.floor(line/7)+natural[i]+acc,acc})
+ }else if(kind==='pairs'&&tones.length===6&&events.length===4&&events.every(e=>e.p!==null)&&
+   events.slice(0,3).every((e,i)=>matches(e,tones[i])&&e.b-e.a===2)&&
+   matches(events[3],tones[4])&&events[3].b-events[3].a===6&&tones[3].line===tones[5].line&&
+   !tones[3].flat&&!tones[5].flat){
+  const {line}=tones[3],i=(line+70)%7,acc=defaults['CDEFGAB'[i]]??0
+  const note={p:60+12*Math.floor(line/7)+natural[i]+acc,acc}
+  events.splice(3,0,note);events.push({...note})
+ }else if(events.length!==tones.length||!events.every((e,i)=>e.p!==null&&matches(e,tones[i])))return false
+ let changed=false
+ const flats=new Set()
+ events.forEach((e,i)=>{
+  const t=tones[i]
+  if(!t)return
+  if(t.finger)e.finger??=t.finger
+  if(e.acc===0)flats.delete(t.line)
+  if(t.flat)flats.add(t.line)
+  if(flats.has(t.line)&&e.acc==null){
+   e.p-=spelling(e.p,e.acc).alter+1;e.acc=-1;changed=true
+  }
+ })
+ if(kind==='rests'||kind==='pairs'&&(info.len<12||events.some(e=>e.a==null))){
+  let at=0
+  events.forEach((e,i)=>{e.a=at;at+=kind==='rests'||i===4&&events.length===5?4:2;e.b=at})
+  info.len=at
+  return true
+ }
+ return changed
+}
+
 // Reads MusicXML from any editor or from sheet recognition. Takes the top line of the first part,
 // expands repeats and voltas, and rounds timing to sixteenths.
 export function readXML(text,opts={}){
@@ -164,8 +201,8 @@ export function readXML(text,opts={}){
  if(!parts.length)throw Error('No parts found.')
  const warn=new Set()
  if(opts.locate){
-  const {signs,keys,slashes}=opts.locate(parts[0])
-  opts={...opts,signs,keys,slashes}
+  const {signs,keys,slashes,printed}=opts.locate(parts[0])
+  opts={...opts,signs,keys,slashes,printed}
   if(slashes?.size)warn.add('Stem strokes: '+slashes.size)
   if(!opts.skipQuarter){
   if(signs.size||keys.size)warn.add('Quarter-tone signs detected: '+(signs.size+keys.size)+' · Check them on the staff.')
@@ -230,7 +267,8 @@ export function readXML(text,opts={}){
     const snd=name==='sound'?c:c.querySelector('sound')
     const words=[...c.querySelectorAll('words')].map(w=>w.textContent).join(' ')
     if(snd?.getAttribute('dacapo')==='yes'||/D\.?\s*C\.?(\s|$)|da\s*capo/i.test(words))info.dc=true
-    if(snd?.getAttribute('fine')||/\bfine\b/i.test(words))info.fine=true
+    if(snd?.getAttribute('fine')||/\bfine\b/i.test(words)&&!/al\s+fine/i.test(words))info.fine=true
+    if(/al\s+fine/i.test(words))info.alFine=true
     if(snd&&(snd.getAttribute('dalsegno')||snd.getAttribute('tocoda'))||/segno|coda|D\.?\s*S\./i.test(words))warn.add('Segno and coda instructions were skipped. The piece plays as written with repeats.')
    }
    else if(name==='note'){
@@ -280,6 +318,12 @@ export function readXML(text,opts={}){
   }
   info.len=max/div*4
   info.bar=(bar||4)*4
+  const image=opts.printed?.get(m)
+  if(image&&m.querySelector('barline[location="right"] bar-style')?.textContent==='light-heavy')info.finalBar=true
+  if(image?.skip)continue
+  if(image&&info.bar===12&&!m.querySelector('chord, grace, tie')&&new Set([...m.querySelectorAll('voice')].map(v=>v.textContent)).size<=1){
+   if(checkPrintedBar(info,image,defaults))warn.add('Checked against the printed score in bar '+(measures.length+1))
+  }
   measures.push(info)
  }
  if(parts[0].querySelector('note > grace'))warn.add('Skipped grace notes (appoggiaturas).')
@@ -309,14 +353,16 @@ export function readXML(text,opts={}){
  const dc=measures.findIndex(m=>m.dc)
  if(dc>=0){
   const fine=measures.findIndex(m=>m.fine)
-  const stop=fine>=0&&fine<=dc?fine:dc
+  // OMR sometimes keeps the final double bar but drops the word Fine.
+  const boundaries=measures.flatMap((m,i)=>i<dc&&m.finalBar&&measures[i+1]?.forward?[i]:[])
+  const stop=fine>=0&&fine<=dc?fine:measures[dc].alFine&&boundaries.length===1?boundaries[0]:dc
   const later=measures.some(m=>m.ending?.some(n=>n>1))
   for(let k=0;k<=stop;k++){
    const m=measures[k]
    if(later&&m.ending&&m.ending.includes(1)&&!m.ending.some(n=>n>1))continue
    order.push(m)
   }
-  warn.add(fine>=0?'Repeated from the beginning to “Fine”.':'Repeated from the beginning.')
+  warn.add(fine>=0||stop<dc?'Repeated from the beginning to “Fine”.':'Repeated from the beginning.')
  }
  if(measures.some(m=>m.backward))warn.add('Repeats and alternate endings expanded into playing order.')
  // Lay out the measures one after another, in sixteenths.
@@ -325,13 +371,11 @@ export function readXML(text,opts={}){
  const push=(p,a,b,acc,event)=>{
   const d=Math.round(b)-Math.round(a)
   if(d<=0)return
-  if(p===null&&notes.at(-1)?.p===null)notes.at(-1).d+=d
-  else{
-   const n=acc==null?{p,d}:{p,d,acc}
-   if(event?.tremolo)n.tremolo=true
-   if(event?.finger!=null)n.finger=event.finger
-   notes.push(n)
-  }
+  // Printed rests retain their own positions and durations.
+  const n=acc==null?{p,d}:{p,d,acc}
+  if(event?.tremolo)n.tremolo=true
+  if(event?.finger!=null)n.finger=event.finger
+  notes.push(n)
  }
  order.forEach((m,k)=>{
   const len=Math.max(m.len,k===0||m.implicit?0:m.bar)
@@ -346,10 +390,10 @@ export function readXML(text,opts={}){
    tied=e.tieStart
    cursor=Math.max(cursor,e.b)
   }
-  if(cursor<len-0.01)push(null,t+cursor,t+len)
+  if(k<order.length-1&&cursor<len-0.01)push(null,t+cursor,t+len)
   t+=len
  })
- while(notes.length&&notes.at(-1).p===null)notes.pop()
+
  const sounding=notes.filter(n=>n.p!==null).map(n=>n.p)
  if(!sounding.length)throw Error('No notes found in the file.')
  let shift=0
@@ -414,7 +458,7 @@ function readSign(el){
 }
 // Coordinates use ten units per staff space, relative to the pitch line.
 export function quarterPath(a){
- return a<0?'M-3 -17V5Q7 -1 3 -4Q0 -6 -3 -1M-6 -9L5 -12':'M0 -13V13M-5 -4L5 -7M-5 7L5 4'
+ return a<0?'M-3 -17V5Q7 -1 3 -4Q0 -6 -3 -1M-6 -6L3 -17':'M0 -13V13M-5 -4L5 -7M-5 7L5 4'
 }
 export function signIcon(a){
  return '<svg aria-hidden="true" class="quarterSign" viewBox="-7 -18 14 33"><path d="'+quarterPath(a)+'" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>'

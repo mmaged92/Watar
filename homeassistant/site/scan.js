@@ -23,6 +23,14 @@ function staves(ink,w,h){
 
 // A half-sharp has a single stem and two short crossbars. A half-flat
 // has a bowl below a crossed ascender. Reject parallel stems and staff rules.
+function crossed(ink,w,x,cy,d){
+ let count=0
+ for(let i=0;i<12;i++){
+  const xx=Math.round(x+d*(-.38+i*.08)),y=Math.round(cy-d*(.53+i*.1))
+  if(ink[y*w+xx]||ink[y*w+xx-1]||ink[y*w+xx+1])count++
+ }
+ return count>=10
+}
 function detectAt(ink,w,row,cx,cy,radius){
  const {d,set}=row
  const rule=y=>set.some(l=>y>=l.top&&y<=l.bottom)
@@ -59,7 +67,7 @@ function detectAt(ink,w,row,cx,cy,radius){
   if(stem(x,.5,1.1)>.77&&stem(x,-1.95,-1.42)<.4&&stem(x,1.42,1.95)<.4&&
      bar(-.77,-.24,-.38,.38)&&bar(.24,.77,-.38,.38))matches.push({x,a:.5})
   if(stem(x,-1.48,-.95)>.76&&stem(x,.65,1.17)<.25&&stem(x,-2.4,-2)<.4&&
-     bar(-1.23,-.63,-.27,.47)){
+     (bar(-1.23,-.63,-.27,.47)||x<row.left+9*d&&crossed(ink,w,x,cy,d))){
    let bowl=0
    for(let dx=Math.round(.28*d);dx<=.74*d;dx++)if(stem(x+dx,-.42,.31)>.24)bowl++
    if(bowl>=d*.18)matches.push({x,a:-.5})
@@ -116,6 +124,106 @@ function strokes(ink,w,h,{d,bottom,left,right,set}){
  return hits
 }
 
+
+// Cross-check simple printed rhythms on single treble staves.
+function printedBars(ink,w,h,{d,bottom,left,right,set}){
+ const top=bottom-4*d
+ const pixel=(x,y)=>ink[Math.round(y)*w+Math.round(x)]||0
+ const rule=y=>set.some(l=>y>=l.top&&y<=l.bottom)
+ const density=(x,y,a,b,c,e)=>{
+  let k=0,n=0
+  for(let j=Math.round(y+c*d);j<=y+e*d;j++)if(!rule(j))
+   for(let i=Math.round(x+a*d);i<=x+b*d;i++){k+=pixel(i,j);n++}
+  return k/Math.max(n,1)
+ }
+ const bars=[],heads=[]
+ for(let x=Math.round(left+5*d);x<=right;x++){
+  let start=-1
+  for(let y=Math.round(top-3*d);y<=bottom+3*d;y++){
+   if(pixel(x,y)){if(start<0)start=y;continue}
+   if(start<0)continue
+   const end=y-1,len=(y-start)/d,first=start
+   start=-1
+   if(len<2.7||len>5)continue
+   if(Math.abs(first-top)<.23*d&&Math.abs(end-bottom)<.23*d){
+    if(!bars.length||x-bars.at(-1)>d)bars.push(x)
+    continue
+   }
+   for(const dir of [1,-1]){
+    const edge=dir>0?end:first
+    const line=Math.round(2+2*(bottom-edge)/d)
+    const cy=bottom+(2-line)*d/2,cx=x-dir*.52*d
+    if(density(cx,cy,-.36,.36,-.29,.29)<.74||density(cx,cy,-.36,.36,.55,.86)>.32||density(cx,cy,-.36,.36,-.86,-.55)>.32)continue
+    if(density(cx,cy,-.3,.3,-.45,-.25)<.18||density(cx,cy,-.3,.3,.25,.45)<.18)continue
+    if(!heads.some(v=>Math.abs(v.x-cx)<d))heads.push({x:cx,line,dir,tip:dir>0?first:end,stem:x})
+   }
+  }
+ }
+ // Require two distinct quarter-rest silhouettes beside an isolated quarter note.
+ const rests=(lo,hi)=>{
+  const groups=[]
+  for(let x=Math.round(lo);x<hi;x++){
+   const ys=[]
+   for(let y=Math.round(top);y<=bottom;y++)if(!rule(y)&&pixel(x,y))ys.push(y)
+   if(!ys.length)continue
+   let g=groups.at(-1)
+   if(!g||x-g.end>.22*d)groups.push(g={start:x,min:bottom,max:top})
+   g.end=x;g.min=Math.min(g.min,ys[0]);g.max=Math.max(g.max,ys.at(-1))
+  }
+  return groups.filter(g=>g.end-g.start>.5*d&&g.end-g.start<1.4*d&&
+   g.min>top+.12*d&&g.min<top+.92*d&&g.max>bottom-.94*d&&g.max<bottom-.12*d)
+ }
+ const paired=(a,b)=>{
+  if(a.dir!==b.dir||b.x-a.x<1.6*d)return false
+  let full=0
+  for(let k=1;k<10;k++){
+   const x=a.stem+(b.stem-a.stem)*k/10,y=a.tip+(b.tip-a.tip)*k/10
+   if(pixel(x,y+a.dir*.2*d)&&pixel(x,y+a.dir*.34*d))full++
+  }
+  return full>=8
+ }
+ // Small isolated fingering digits beneath heads. Leave ambiguous shapes alone.
+ const finger=n=>{
+  const x=Math.round(n.x),y0=Math.round(Math.max(bottom+.55*d,n.dir<0?n.tip+.32*d:0))
+  let first,last,x1=w,x2=0,wide=0
+  for(let y=y0;y<bottom+4.6*d;y++){
+   let count=0
+   for(let i=x-Math.round(1.5*d);i<=x+.9*d;i++)if(pixel(i,y)){
+    x1=Math.min(i,x1);x2=Math.max(i,x2);count++
+   }
+   if(count){first??=y;last=y;if(count>.87*d)wide=y}
+   else if(last&&y-last>2)break
+  }
+  if(!first||first<=y0||last-first<1.3*d||last-first>1.9*d||x2-x1>1.25*d)return
+  if(x2-x1<.78*d&&density(x1+(x2-x1)*.64,first,0,0,.38,1.25)>.89)return 1
+  if(wide>first+.8*d&&wide<last-.2*d)return 4
+  const mid=first+(last-first)/2
+  if(x2-x1>.77*d&&density(x1,mid,0,.22,-.22,.22)<.08&&
+    density(x1,mid,.7,.92,-.55,-.3)>.26&&density(x1,mid,.7,.92,.15,.51)>.25&&
+    density(x1,mid,.3,.65,-.14,.09)>.23)return 3
+ }
+ const flat=n=>{
+  const cy=bottom+(2-n.line)*d/2
+  for(let x=Math.round(n.x-2.25*d);x<n.x-.92*d;x++){
+   if(density(x,cy,0,0,-1.36,.29)>.85&&density(x,cy,.16,.63,-.42,.22)>.34&&
+    density(x,cy,.15,.5,-1.1,-.62)<.2&&density(x,cy,0,0,.68,1)<.25)return true
+  }
+  return false
+ }
+ let lo=left+4.8*d
+ const result=[]
+ for(const hi of bars){
+  if(hi-lo<3*d){lo=hi;continue}
+  const ns=heads.filter(n=>n.x>lo&&n.x<hi)
+  let kind=''
+  if(ns.length===1&&ns[0].x<lo+(hi-lo)*.35&&rests(ns[0].x+1.5*d,hi-.35*d).length===2)kind='rests'
+  if((ns.length===5||ns.length===6)&&paired(ns[0],ns[1])&&paired(ns[2],ns[3])&&(ns.length===5?!paired(ns[3],ns[4]):paired(ns[4],ns[5])))kind='pairs'
+  result.push({kind,tones:ns.map(n=>({line:n.line,flat:flat(n),finger:finger(n)}))})
+  lo=hi
+ }
+ return result
+}
+
 export function scanPage(canvas){
  const {width:w,height:h}=canvas,rgba=canvas.getContext('2d').getImageData(0,0,w,h).data
  const ink=new Uint8Array(w*h)
@@ -133,7 +241,7 @@ export function scanPage(canvas){
     marks.push({...m,line})
    }
   }
-  return {marks,d,left,right,strokes:strokes(ink,w,h,row)}
+  return {marks,d,left,right,printed:printedBars(ink,w,h,row),strokes:strokes(ink,w,h,row)}
  })
 }
 
@@ -175,9 +283,31 @@ export function locateSigns(part,rows){
   if(!systems.length||measure.querySelector('print[new-system="yes"],print[new-page="yes"]'))systems.push([])
   systems.at(-1).push(measure)
  }
+ // Repeated header signs survive missing MusicXML system breaks and coordinates.
+ const votes=new Map()
+ for(const row of rows){
+  const letters=new Map()
+  for(const {x,a,line} of row.marks)if(line>=2&&line<=11&&x>row.left+3*row.d&&x<row.left+6.35*row.d)
+   letters.set('CDEFGAB'[line%7],a)
+  for(const [l,a] of letters){
+   const id=l+':'+a
+   votes.set(id,(votes.get(id)||0)+1)
+   if(votes.get(id)>rows.length/2&&rows.length>1)keys.set(l,a)
+  }
+ }
  if(systems.length!==rows.length)return {signs,keys}
+ const printed=new Map()
  systems.forEach((measures,i)=>{
   const {marks,d,left,right}=rows[i],notes=[]
+  const bars=rows[i].printed
+  if(bars?.length){
+   const nonempty=measures.filter((m,j)=>m.children.length||Number(m.getAttribute('width')||100)>55||
+    bars[j]?.kind!=='rests'||measures[j+1]?.querySelectorAll('note > rest').length!==2)
+   if(nonempty.length===bars.length){
+    for(const m of measures)if(!nonempty.includes(m))printed.set(m,{skip:true})
+    nonempty.forEach((m,j)=>printed.set(m,bars[j]))
+   }
+  }
   let width=0
   for(const m of measures){
    for(const n of m.querySelectorAll('note[default-x]')){
@@ -204,5 +334,5 @@ export function locateSigns(part,rows){
    }
   }
  })
- return {signs,keys,slashes}
+ return {signs,keys,slashes,printed}
 }
