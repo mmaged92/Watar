@@ -2,7 +2,7 @@ import {coach} from './en-coach.js'
 import {defaults} from './defaults.js'
 import {lab,mountLab,closeLab,data as labData,chooseTool,names as tools} from './en-lab.js'
 import {studio,mount,showPractice} from './en-practice.js'
-import {date,total,rotate,plan,names,levels} from './en-model.js'
+import {date,total,rotate,rotationIndex,plan,names,levels} from './en-model.js'
                                    
 const exercises=[
 ['Alternate picking','Choose an open string. Play slowly, alternating downstrokes and upstrokes. Repeat eight times with a relaxed wrist, then move to the next string.'],
@@ -32,7 +32,7 @@ const btn=(a       ,t       ,c='')=>`<button type="button" class="${c}" data-a="
 const heading=(t       )=>'<h1>'+t+'</h1>'
 const num=(i       )=>(i+1).toLocaleString('en-US',{minimumIntegerDigits:2})
 const ratings=['','Needs review','Fair','Confident']
-                                                                                         
+                                                                                                           
 const routine           =state.routine??=exercises.map(([title,info],id)=>({id,title,info}))
 for(const x of routine){
  if(!exercises[x.id])continue
@@ -45,27 +45,40 @@ const findItem=(id       )=>routine.find(x=>x.id===id)
 const manualGoal=(x         )=>x.minutes?60*x.minutes:targets()[x.id]
 state.rotation??=routine.map(x=>x.id)
 const pool=()=>routine.filter(x=>state.rotation?.includes(x.id))
-function schedule(){
- const available=pool()
- const list=rotate(available,day)
- // Keep started exercises in place while the library grows.
- if(state.sessionDay!==day)return list
- const started           =state.sessionIds.map(findItem).filter((x         )=>available.includes(x)&&seconds(x.id)>0)
- return [...started,...list.filter(x=>!started.includes(x))].slice(0,3)
+if(!state.rotationStart){state.rotationStart=day;save()}
+const pinned=(x         )=>!!x.everyDay
+const schedule=()=>rotate(pool(),day,state.rotationStart,pinned)
+function goal(x         ){
+ const list=schedule(),i=list.indexOf(x)
+ if(i<0)return manualGoal(x)
+ return Math.floor(1800/list.length)+Number(i<1800%list.length)
 }
-const goal=(x         )=>schedule().includes(x)?1800/schedule().length:manualGoal(x)
 const budget=()=>30
 const progress=()=>schedule().reduce((s,x)=>s+Math.min(seconds(x.id),goal(x)),0)
 function planner(){
+ const picks=pool()
+ const current=rotationIndex(picks.length,day,state.rotationStart)
  return btn('go2','→ Daily practice')+heading('Exercise library')+btn('addItem','＋ Add exercise','primary')+
- '<p>Select exercises for daily rotation. Selections save automatically. Choose four or more for a different set every day.</p>'+
- routine.map(x=>'<div class="poolRow"><label><input type="checkbox" name="pick" value="'+x.id+'" '+(state.rotation.includes(x.id)?'checked':'')+'>'+esc(x.title)+'</label>'+btn('play'+x.id,'Practice')+btn('editItem'+x.id,'Edit')+'</div>').join('')
+ '<p>Use the arrows to set the exercise order. Each group of three selected exercises gets one day. Exercises marked “Every day” appear once in each group.</p>'+
+ (picks.length?'<div class="cycleInfo"><strong>Day '+(current+1)+' / '+Math.ceil(picks.length/3)+'</strong>'+btn('restartCycle','Start with day 1')+'</div>':'')+
+ routine.map((x,i)=>{
+  const slot=picks.indexOf(x)
+  const move=(dir       ,label       ,arrow       ,disabled        )=>'<button type="button" data-a="'+dir+x.id+'" aria-label="'+label+' · '+esc(x.title)+'" '+(disabled?'disabled':'')+'>'+arrow+'</button>'
+  return '<div class="poolRow"><label><input type="checkbox" name="pick" value="'+x.id+'" '+(slot>=0?'checked':'')+'>'+esc(x.title)+'</label>'+
+   '<small>'+(slot<0?'':('Day '+(1+Math.floor(slot/3))))+'</small>'+
+   '<label class="pinDaily"><input type="checkbox" name="dailyPin" value="'+x.id+'" '+(x.everyDay?'checked':'')+'>Every day</label>'+
+   '<div>'+move('upItem','Move up','↑',i===0)+move('downItem','Move down','↓',i===routine.length-1)+btn('play'+x.id,'Practice')+btn('editItem'+x.id,'Edit')+'</div></div>'
+ }).join('')
+}
+function refreshPlanner(){
+ const y=scrollY
+ save();render();scrollTo(0,y)
 }
 let editing=-1
 function rows(){
  return schedule().map((x,j)=>{
   const s=seconds(x.id),t=goal(x)
-  const details=[names[x.id],x.score?'♫ '+x.score.notes.length+' notes':'',x.bpm?x.bpm+' beats':'',s?fmt(s):''].filter(Boolean).join(' · ')
+  const details=[x.everyDay?'Every day':'',names[x.id],x.score?'♫ '+x.score.notes.length+' notes':'',x.bpm?x.bpm+' beats':'',s?fmt(s):''].filter(Boolean).join(' · ')
   return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'→'}</i>`,'line')+'</div>'
  }).join('')
 }
@@ -197,9 +210,7 @@ function tick(){
  last+=delta*1000
  const today=state.logs[day]??={}
  const entry=today[skill]??={s:0}
- if(schedule().includes(findItem(skill))){
-  state.sessionIds=schedule().map(x=>x.id);state.sessionDay=day
- }
+
  if(schedule().includes(findItem(skill))&&entry.s+delta>=goal(findItem(skill))){
   entry.s=Math.max(entry.s,goal(findItem(skill)))
   running=false;save();render();return
@@ -211,9 +222,16 @@ window.addEventListener('pagehide',()=>{closeLab();tick();running=false;if(page=
 root.addEventListener('change',e=>{
  if(page===4)suggest()
  const box=e.target                    
- if(page===2&&box.name==='pick'){
-  state.rotation=Array.from(root.querySelectorAll                  ('input[name=pick]:checked'),b=>Number(b.value))
-  save()
+ if(page===2&&editing===-2&&['pick','dailyPin'].includes(box.name)){
+  const x=findItem(+box.value)
+  if(box.name==='dailyPin'){
+   x.everyDay=box.checked
+   if(box.checked&&!state.rotation.includes(x.id))state.rotation.push(x.id)
+  }else{
+   if(!box.checked)x.everyDay=false
+   state.rotation=Array.from(root.querySelectorAll                  ('input[name=pick]:checked'),b=>Number(b.value))
+  }
+  refreshPlanner()
  }
 })
 root.addEventListener('submit',e=>{
@@ -221,7 +239,7 @@ root.addEventListener('submit',e=>{
  if(page===2){
   const f=new FormData(e.target                   ),old=findItem(editing)
   const score=f.get('sheet')==='keep'?old?.score:f.get('sheet')==='copy'?JSON.parse(localStorage.getItem('watarLab')||'{}').staff:undefined
-  const item={id:editing,title:String(f.get('title')).trim(),info:String(f.get('info')),minutes:Number(f.get('duration')),bpm:Number(f.get('bpm')),score}
+  const item={id:editing,everyDay:old?.everyDay,title:String(f.get('title')).trim(),info:String(f.get('info')),minutes:Number(f.get('duration')),bpm:Number(f.get('bpm')),score}
   if(old)routine[routine.indexOf(old)]=item
   else {routine.push(item);state.rotation?.push(item.id);state.nextItem=editing+1}
   save();editing=-2;render();scrollTo(0,0);return
@@ -259,6 +277,15 @@ root.addEventListener('click',e=>{
  if(a.startsWith('train')){currentTool=i;chooseTool(i);page=9}
  if(a.startsWith('go')){page=i;editing=-1}
  if(a==='planner')editing=-2
+ if(a==='restartCycle'){state.rotationStart=day;refreshPlanner();return}
+ if(a.startsWith('upItem')||a.startsWith('downItem')){
+  const from=routine.indexOf(findItem(i)),to=from+(a.startsWith('upItem')?-1:1)
+  if(from>=0&&to>=0&&to<routine.length){
+   routine.splice(to,0,...routine.splice(from,1))
+   refreshPlanner()
+  }
+  return
+ }
 
  if(a==='addItem')editing=state.nextItem??exercises.length
  if(a.startsWith('editItem'))editing=i

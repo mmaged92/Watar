@@ -493,4 +493,9 @@ main:has(#practice.daily)>p{margin:8px 0;line-height:1.65}
 .takeRating>div{background:color-mix(in srgb,var(--green) 8%,var(--bg));padding:12px;border-radius:14px;text-align:center;font-weight:600}
 .takeRating strong{display:block;color:var(--green);font-size:30px;direction:ltr}
 #evaluation p{text-align:center;font-size:14px}
-.poolRow{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}.poolRow label{display:flex;align-items:center;gap:12px;flex:1;overflow-wrap:anywhere;padding:12px 0;cursor:pointer}.poolRow input{width:20px;height:20px;flex:none}
+.cycleInfo,.poolRow>div{display:flex;align-items:center;justify-content:space-between}
+.cycleInfo{background:var(--line);border-radius:12px;padding:4px 12px}
+.poolRow .pinDaily{gap:6px;font-size:14px}
+.poolRow>div button{padding-inline:10px;min-width:38px}
+@media(max-width:740px){.poolRow{grid-template-columns:1fr auto!important}.poolRow>div{justify-content:end}.poolRow>div button{padding-inline:6px}}
+.poolRow{display:grid;grid-template-columns:1fr auto auto auto;gap:0 12px;align-items:center;border-bottom:1px solid var(--line)}.poolRow label{display:flex;align-items:center;gap:12px;flex:1;overflow-wrap:anywhere;padding:12px 0;cursor:pointer}.poolRow input{width:20px;height:20px;flex:none}
