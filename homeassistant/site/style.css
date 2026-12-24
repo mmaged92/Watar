@@ -499,3 +499,10 @@ main:has(#practice.daily)>p{margin:8px 0;line-height:1.65}
 .poolRow>div button{padding-inline:10px;min-width:38px}
 @media(max-width:740px){.poolRow{grid-template-columns:1fr auto!important}.poolRow>div{justify-content:end}.poolRow>div button{padding-inline:6px}}
 .poolRow{display:grid;grid-template-columns:1fr auto auto auto;gap:0 12px;align-items:center;border-bottom:1px solid var(--line)}.poolRow label{display:flex;align-items:center;gap:12px;flex:1;overflow-wrap:anywhere;padding:12px 0;cursor:pointer}.poolRow input{width:20px;height:20px;flex:none}
+
+#timePlan{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:16px}
+#timePlan label{flex:1 1 165px}
+#timePlan button{padding-inline:12px}
+.planTotal{font-weight:600;color:var(--green)}
+.poolRow small{max-width:145px;overflow-wrap:anywhere}
+@media(max-width:740px){#timePlan label{flex-basis:100%}.poolRow small{max-width:150px}}

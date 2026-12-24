@@ -2,7 +2,7 @@ import {coach} from './coach.js'
 import {defaults} from './defaults.js'
 import {lab,mountLab,closeLab,data as labData,chooseTool,names as tools} from './lab.js'
 import {studio,mount,showPractice} from './practice.js'
-import {date,total,rotate,rotationIndex,plan,names,levels} from './model.js'
+import {date,total,practiceCycle,duration,names,levels} from './model.js'
                                    
 const exercises=[
 ['ريشة الصد والرد','اختر وتراً مطلقاً. اعزف ببطء ضربة إلى أسفل ثم ضربة إلى أعلى. كرّر ثماني مرات مع إرخاء المعصم، ثم انتقل إلى الوتر المجاور.'],
@@ -23,7 +23,6 @@ let page=9,currentTool=5,skill=0,lesson=0,running=false,last=0,day=date()
 const save=()=>{try{localStorage.setItem(key,JSON.stringify(state))}catch{alert('تعذّر الحفظ. تحقّق من مساحة التخزين.')}}
 const esc=(v='')=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const log=(d=day)    =>state.logs[d]||{}
-const targets=()=>plan(+p.minutes,+p.goal,log(date(-1)))
 const seconds=(i       )=>log()[i]?.s||0
 const fmt=(s       )=>Math.floor(s/60)+' د '+(s%60?s%60+' ث':'')
 const percent=(s       ,t       )=>Math.min(100,Math.floor(100*s/t))
@@ -42,30 +41,33 @@ for(const x of routine){
  }
 }
 const findItem=(id       )=>routine.find(x=>x.id===id) 
-const manualGoal=(x         )=>x.minutes?60*x.minutes:targets()[x.id]
+const goal=(x         )=>duration(x)*60
 state.rotation??=routine.map(x=>x.id)
 const pool=()=>routine.filter(x=>state.rotation?.includes(x.id))
 if(!state.rotationStart){state.rotationStart=day;save()}
-const pinned=(x         )=>!!x.everyDay
-const schedule=()=>rotate(pool(),day,state.rotationStart,pinned)
-function goal(x         ){
- const list=schedule(),i=list.indexOf(x)
- if(i<0)return manualGoal(x)
- return Math.floor(1800/list.length)+Number(i<1800%list.length)
+const budget=()=>Number(p.minutes)||30
+const cycle=()=>practiceCycle(pool(),budget(),day,state.rotationStart)
+const schedule=()=>cycle().today
+const planned=()=>schedule().reduce((sum,x)=>sum+goal(x),0)
+function targetControl(){
+ const gap=budget()-planned()/60
+ return '<form id="timePlan"><label>دقائق التدريب اليومي<input name="dailyMinutes" type="number" min="1" max="240" required value="'+budget()+'"></label>'+
+ btn('minutes30','30 دقيقة')+btn('minutes60','60 دقيقة')+'<button class="primary">تطبيق</button></form>'+
+ '<p class="planTotal">مدة التمارين · '+planned()/60+' / '+budget()+' دقيقة'+
+ (gap>0?' · '+gap+' دقيقة غير موزعة':gap<0?' · التمارين اليومية تتجاوز الهدف':'')+'</p>'
 }
-const budget=()=>30
 const progress=()=>schedule().reduce((s,x)=>s+Math.min(seconds(x.id),goal(x)),0)
 function planner(){
  const picks=pool()
- const current=rotationIndex(picks.length,day,state.rotationStart)
+ const {current,groups}=cycle()
  return btn('go2','→ تدريب اليوم')+heading('مكتبة التمارين')+btn('addItem','＋ إضافة تمرين','primary')+
- '<p>رتّب التمارين بالأسهم. كل ثلاثة تمارين مختارة تشكّل يوماً. يظهر التمرين اليومي مع كل مجموعة مرة واحدة.</p>'+
- (picks.length?'<div class="cycleInfo"><strong>اليوم '+(current+1)+' / '+Math.ceil(picks.length/3)+'</strong>'+btn('restartCycle','ابدأ من اليوم الأول')+'</div>':'')+
+ '<p>رتّب التمارين بالأسهم. تُحسب التمارين اليومية أولاً ثم تضاف تمارين كاملة حسب الوقت المتاح.</p>'+
+ (picks.length?'<div class="cycleInfo"><strong>اليوم '+(current+1)+' / '+groups.length+'</strong>'+btn('restartCycle','ابدأ من اليوم الأول')+'</div>':'')+
  routine.map((x,i)=>{
-  const slot=picks.indexOf(x)
+  const days=groups.flatMap((g,j)=>g.includes(x)?[j+1]:[])
   const move=(dir       ,label       ,arrow       ,disabled        )=>'<button type="button" data-a="'+dir+x.id+'" aria-label="'+label+' · '+esc(x.title)+'" '+(disabled?'disabled':'')+'>'+arrow+'</button>'
-  return '<div class="poolRow"><label><input type="checkbox" name="pick" value="'+x.id+'" '+(slot>=0?'checked':'')+'>'+esc(x.title)+'</label>'+
-   '<small>'+(slot<0?'':('اليوم '+(1+Math.floor(slot/3))))+'</small>'+
+  return '<div class="poolRow"><label><input type="checkbox" name="pick" value="'+x.id+'" '+(picks.includes(x)?'checked':'')+'>'+esc(x.title)+'</label>'+
+   '<small>'+duration(x)+' دقيقة'+(!picks.includes(x)||x.everyDay?'':days.length?' · اليوم '+days.join(', '):' · لا يتسع الوقت')+'</small>'+
    '<label class="pinDaily"><input type="checkbox" name="dailyPin" value="'+x.id+'" '+(x.everyDay?'checked':'')+'>كل يوم</label>'+
    '<div>'+move('upItem','تحريك لأعلى','↑',i===0)+move('downItem','تحريك لأسفل','↓',i===routine.length-1)+btn('play'+x.id,'تمرّن')+btn('editItem'+x.id,'تعديل')+'</div></div>'
  }).join('')
@@ -86,15 +88,15 @@ function dailyPage(){
  const x=findItem(editing)
  if(editing===-2)return planner()
  if(editing<0){
-  const left=Math.max(0,budget()*60-progress())
-  return heading('تدريب اليوم')+btn('planner','مكتبة التمارين')+
-   (schedule().length?'<h2>'+(left?'الوقت المتبقي · '+fmt(left):'اكتملت خطة اليوم ✓')+'</h2>'+bar(percent(progress(),1800))+rows():'<p>اختر تمريناً واحداً على الأقل</p>')
+  const left=Math.max(0,planned()-progress())
+  return heading('تدريب اليوم')+btn('planner','مكتبة التمارين')+targetControl()+
+   (schedule().length?'<h2>'+(left?'الوقت المتبقي · '+fmt(left):'اكتملت خطة اليوم ✓')+'</h2>'+bar(percent(progress(),planned()))+rows():'<p>اختر تمريناً واحداً على الأقل</p>')
  }
  const staff=JSON.parse(localStorage.getItem('watarLab')||'{}').staff
  return heading(x?'تعديل التمرين':'تمرين جديد')+`<form id="dailyForm">
  <label>اسم التمرين<input name="title" required maxlength="80" pattern=".*\\S.*" value="${esc(x?.title)}"></label>
  <label>طريقة التدريب (اختياري)<input name="info" maxlength="500" value="${esc(x?.info)}"></label>
- <div class="fields"><label>دقائق التدريب الحر<input name="duration" type="number" required min="1" max="240" value="${x?manualGoal(x)/60:5}"></label>
+ <div class="fields"><label>مدة التمرين بالدقائق<input name="duration" type="number" required min="1" max="240" value="${x?duration(x):5}"></label>
  <label>سرعة المترونوم<input name="bpm" type="number" required min="30" max="220" value="${x?.bpm||staff?.bpm||80}"></label></div>
  <label>النوتة<select name="sheet">${x?.score?'<option value="keep">الاحتفاظ بالنوتة المرفقة</option>':''}<option value="">بدون نوتة</option>
  ${staff?.notes?.length?'<option value="copy">إرفاق نسخة من النوتة الحالية · '+staff.notes.length+' نغمة</option>':''}</select></label>
@@ -131,7 +133,7 @@ function settings(){
  return heading('خطتي الشخصية')+`<form><label class="integration"><input type="checkbox" name="oudlineEnabled" ${state.showOudline?'checked':''}>إظهار رابط عودلاين في وتر</label>
 <small>اختياري للمشتركين. سجّل الدخول لدى عودلاين وحدّث تقدّمك يدوياً في وتر. إخفاء الرابط يحفظ تقدّمك.</small><h2>بيانات التدريب</h2><div class="fields">${[['name','الاسم'],['experience','منذ متى تعزف؟'],['style','الموسيقى المفضلة'],['tuning','دوزان العود']].map(([k,t])=>`<label>${t}<input name="${k}" maxlength="36" value="${esc(p[k])}"></label>`).join('')}
  ${options('level','مستواي',levels)}${options('goal','أريد التركيز على',names)}
- <label>دقائق التدريب الحر<input type="number" name="minutes" required min="6" max="240" value="${p.minutes}"></label></div>
+ <label>دقائق التدريب اليومي<input type="number" name="minutes" required min="1" max="240" value="${p.minutes}"></label></div>
  <h2>تقييم ذاتي</h2><div class="fields">${options('read','أقرأ النوتة',ability)}${options('maq','أفهم المقامات',ability)}${options('ear','أميّز النغمات',ability)}${options('play','أعزف بالسماع',ability)}</div>
  <h2>اختبار عملي اختياري</h2><p>صفّق أربع نبضات متساوية ثم اعزفها على وتر مطلق. غنِّ ثلاث نغمات وحاول تكرارها على العود.</p>
  ${options('test','كيف كان أداؤك؟',['تخطّي الاختبار','صعب','نجحت جزئياً','نجحت بسهولة'])}
@@ -234,8 +236,17 @@ root.addEventListener('change',e=>{
   refreshPlanner()
  }
 })
+function setBudget(minutes       ){
+ if(minutes!==budget())state.rotationStart=day
+ p.minutes=minutes
+ save();render()
+}
 root.addEventListener('submit',e=>{
  e.preventDefault()
+ if((e.target                   ).id==='timePlan'){
+  setBudget(Number(new FormData(e.target                   ).get('dailyMinutes')))
+  return
+ }
  if(page===2){
   const f=new FormData(e.target                   ),old=findItem(editing)
   const score=f.get('sheet')==='keep'?old?.score:f.get('sheet')==='copy'?JSON.parse(localStorage.getItem('watarLab')||'{}').staff:undefined
@@ -252,6 +263,7 @@ root.addEventListener('submit',e=>{
  const profile=new FormData(e.target                   )
  state.showOudline=profile.has('oudlineEnabled')
  profile.delete('oudlineEnabled')
+ if(Number(profile.get('minutes'))!==budget())state.rotationStart=day
  Object.assign(p,Object.fromEntries(profile),{ready:true})
  save();page=0;render();scrollTo(0,0)
 })
@@ -276,6 +288,7 @@ root.addEventListener('click',e=>{
  const i=Number(a.match(/\d+$/)?.[0])
  if(a.startsWith('train')){currentTool=i;chooseTool(i);page=9}
  if(a.startsWith('go')){page=i;editing=-1}
+ if(a==='minutes30'||a==='minutes60'){setBudget(i);return}
  if(a==='planner')editing=-2
  if(a==='restartCycle'){state.rotationStart=day;refreshPlanner();return}
  if(a.startsWith('upItem')||a.startsWith('downItem')){

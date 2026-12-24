@@ -9,16 +9,44 @@ export function plan(minutes       ,goal       ,log    ){
  for(let i=0;i<left;i++)out[(goal+i)%6]++
  return out.map(n=>60*n)
 }
-// Compare calendar dates, so crossing a daylight-saving boundary still advances one day.
-export function rotationIndex(size       ,day       ,anchor       ){
- const groups=Math.max(1,Math.ceil(size/3))
- const elapsed=(Date.parse(day)-Date.parse(anchor))/86400000
- return ((elapsed%groups)+groups)%groups
+                                                      
+export const duration=(x              )=>Number(x.minutes)||5
+
+// Keep the first waiting exercise in order, then find the fullest whole-exercise fit.
+// Each entry is used at most once. Earlier entries win ties.
+function fill                         (items    ,limit       ){
+ const fits      =Array(limit+1)
+ fits[0]=[]
+ for(const x of items){
+  const cost=duration(x)
+  for(let m=limit;m>=cost;m--){
+   if(!fits[m]&&fits[m-cost])fits[m]=[...fits[m-cost],x]
+  }
+  if(fits[limit])break
+ }
+ return fits.filter(Boolean).at(-1) 
 }
-export function rotate   (pool    ,day       ,anchor       ,daily               =()=>false){
- const start=rotationIndex(pool.length,day,anchor)*3
- const group=pool.slice(start,start+3)
- return [...pool.filter(daily),...group.filter(x=>!daily(x))]
+export function practiceCycle                         (pool    ,budget       ,day       ,anchor       ){
+ const pinned=pool.filter(x=>x.everyDay)
+ const room=budget-pinned.reduce((sum,x)=>sum+duration(x),0)
+ const rotating=pool.filter(x=>!x.everyDay&&duration(x)<=room)
+ let pending=rotating.slice()
+ const groups      =[]
+ while(pending.length){
+  const first=pending[0]
+  const rest=room-duration(first)
+  const waiting=new Set(pending)
+  const candidates=pending.slice(1).concat(rotating.filter(x=>!waiting.has(x)))
+  const chosen=[first,...fill(candidates,rest)]
+  groups.push([...pinned,...chosen])
+  const used=new Set(chosen)
+  pending=pending.filter(x=>!used.has(x))
+ }
+ if(!groups.length)groups.push(pinned)
+ // Calendar dates keep the cycle aligned across daylight saving changes.
+ const elapsed=(Date.parse(day)-Date.parse(anchor))/86400000
+ const current=((elapsed%groups.length)+groups.length)%groups.length
+ return {groups,current,today:groups[current]}
 }
 export function total(log    ){return Object.values(log).reduce((a,b)=>a+b.s,0)}
 export function date(offset=0){const d=new Date();d.setDate(d.getDate()+offset);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
