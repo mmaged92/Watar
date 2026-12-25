@@ -134,11 +134,24 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  $('needle').hidden=true
  $('run').textContent=seekStart?'Play from here':'Play';if(parts)select(selected,false)
  }
+ let activeX=0
  function scroll(x){
- const pane=$('scoreScroll')
- const left=$('staffHeader').getBoundingClientRect().width+24
- if(x<pane.scrollLeft+left||x>pane.scrollLeft+pane.clientWidth-40)pane.scrollLeft=Math.max(0,x-left-10)
+ activeX=x
+ $('scoreScroll').scrollLeft=x
  }
+ function centerStaff(){
+ const pane=$('scoreScroll'),staff=$('staffLine').firstElementChild
+ if(!staff||!parts.length)return
+ const half=pane.clientWidth/2
+ const size=Number(staff.dataset.size)
+ // Extend the staff on both ends while keeping note coordinates unchanged.
+ staff.setAttribute('width',size+2*half)
+ staff.setAttribute('viewBox',[-half,0,size+2*half,265].join(' '))
+ $('needle').style.transform='translateX('+(half-1.5)+'px)'
+ scroll(activeX)
+ }
+ const resizeStaff=new ResizeObserver(centerStaff)
+ resizeStaff.observe($('scoreScroll'))
  function draw(){
  mic.reset()
  ;({parts,total}=timeline(score.notes,score.beats))
@@ -170,9 +183,12 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  }
  svg+=beamSVG(parts)
  const size=Math.max(width,300)
- const lines=Array.from({length:5},(_,i)=>line(0,72+i*10,size,72+i*10)).join('')
+ const lines=Array.from({length:5},(_,i)=>'<line x1="-100%" x2="200%" y1="'+(72+i*10)+'" y2="'+(72+i*10)+'" stroke="currentColor"/>').join('')
  $('staffLine').innerHTML='<svg width="'+size+'" height="265" xmlns="http://www.w3.org/2000/svg">'+lines+svg+'</svg>'+
  '<svg id="staffHeader" width="'+(75+head.offset)+'" height="265">'+lines+head.svg+'</svg>'
+ $('staffLine').firstElementChild.dataset.size=size
+ activeX=parts.find(p=>p.index===selected)?.x??parts[0]?.x??0
+ centerStaff()
  seekStart=0;$('run').textContent='Play'
  $('seek').max=Math.max(1,score.notes.length)
  $('seek').parentElement.hidden=!score.notes.length
@@ -464,7 +480,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  pulseAt(Math.floor(tick/4)%score.beats,Math.floor(now/span)+'/'+Math.floor(tick/4))
  if(parts[pos].t>tick)pos=0
  while(pos+1<parts.length&&parts[pos+1].t<=tick)pos++
- const p=parts[pos],x=p.x+((parts[pos+1]?.x??p.x+26)-p.x)*(tick-p.t)/p.d
+ const p=parts[pos],x=p.x
  if(selected!==p.index)select(p.index,false)
  $('needle').style.left=x+'px';scroll(x)
  frame=requestAnimationFrame(move)
@@ -488,7 +504,7 @@ export function editor(el,data,save,bpm,tempo,inputFactory){
  }
  }
  draw();if(selected>=0)select(selected)
- return {close(){closed=true;stop();pdf.close()}}
+ return {close(){closed=true;resizeStaff.disconnect();stop();pdf.close()}}
 }
 
 
