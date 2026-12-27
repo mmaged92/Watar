@@ -23,7 +23,7 @@ let page=9,currentTool=5,skill=0,lesson=0,running=false,last=0,day=date()
 const save=()=>{try{localStorage.setItem(key,JSON.stringify(state))}catch{alert('Could not save. Check available storage.')}}
 const esc=(v='')=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const log=(d=day)    =>state.logs[d]||{}
-const seconds=(i       )=>log()[i]?.s||0
+const seconds=(i       )=>(state.carry?.[i]||0)+(log()[i]?.s||0)
 const fmt=(s       )=>Math.floor(s/60)+' min '+(s%60?s%60+' sec':'')
 const percent=(s       ,t       )=>Math.min(100,Math.floor(100*s/t))
 const bar=(n       )=>`<div class="track"><div style="width:${n}%"></div></div>`
@@ -46,7 +46,39 @@ state.rotation??=routine.map(x=>x.id)
 const pool=()=>routine.filter(x=>state.rotation?.includes(x.id))
 if(!state.rotationStart){state.rotationStart=day;save()}
 const budget=()=>Number(p.minutes)||30
-const cycle=()=>practiceCycle(pool(),budget(),day,state.rotationStart)
+state.archived??=[]
+const archived=(x         )=>state.archived.includes(x.id)
+function cycle(){
+ const base=practiceCycle(pool(),budget(),day,day)
+ const groups=base.groups.map(g=>g.filter(x=>!archived(x)))
+ const current=(state.groupIndex||0)%groups.length
+ return {groups,current,today:groups[current]}
+}
+// Only roll forward once, even after a long absence. Keep actual log dates intact.
+function rollPlan(){
+ if(!state.planDate){
+  const previous=state.rotationStart<day&&!total(log())?date(-1):day
+  state.groupIndex=practiceCycle(pool(),budget(),previous,state.rotationStart).current
+  state.planDate=previous
+ }
+ if(state.planDate<day){
+  const {groups,current,today}=cycle()
+  const carry                      ={}
+  for(const x of today)carry[x.id]=(state.carry?.[x.id]||0)+(log(state.planDate)[x.id]?.s||0)
+  if(today.every(x=>carry[x.id]>=goal(x))){
+   const rotating=groups.some(g=>g.some(x=>!x.everyDay))
+   for(let n=1;n<=groups.length;n++){
+    const next=(current+n)%groups.length
+    if(groups[next].some(x=>!rotating||!x.everyDay)){state.groupIndex=next;break}
+   }
+   state.carry={}
+  }else state.carry=carry
+  state.planDate=day
+ }
+ save()
+}
+rollPlan()
+const archiveButton=(x         )=>btn('archive'+x.id,archived(x)?'Restore':'Archive')
 const schedule=()=>cycle().today
 const planned=()=>schedule().reduce((sum,x)=>sum+goal(x),0)
 function targetControl(){
@@ -69,7 +101,7 @@ function planner(){
   return '<div class="poolRow"><label><input type="checkbox" name="pick" value="'+x.id+'" '+(picks.includes(x)?'checked':'')+'>'+esc(x.title)+'</label>'+
    '<small>'+duration(x)+' min'+(!picks.includes(x)||x.everyDay?'':days.length?' · Day '+days.join(', '):' · Does not fit')+'</small>'+
    '<label class="pinDaily"><input type="checkbox" name="dailyPin" value="'+x.id+'" '+(x.everyDay?'checked':'')+'>Every day</label>'+
-   '<div>'+move('upItem','Move up','↑',i===0)+move('downItem','Move down','↓',i===routine.length-1)+btn('play'+x.id,'Practice')+btn('editItem'+x.id,'Edit')+'</div></div>'
+   '<div>'+move('upItem','Move up','↑',i===0)+move('downItem','Move down','↓',i===routine.length-1)+btn('play'+x.id,'Practice')+btn('editItem'+x.id,'Edit')+archiveButton(x)+'</div></div>'
  }).join('')
 }
 function refreshPlanner(){
@@ -81,7 +113,7 @@ function rows(){
  return schedule().map((x,j)=>{
   const s=seconds(x.id),t=goal(x)
   const details=[x.everyDay?'Every day':'',names[x.id],x.score?'♫ '+x.score.notes.length+' notes':'',x.bpm?x.bpm+' beats':'',s?fmt(s):''].filter(Boolean).join(' · ')
-  return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'→'}</i>`,'line')+'</div>'
+  return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'→'}</i>`,'line')+archiveButton(x)+'</div>'
  }).join('')
 }
 function dailyPage(){
@@ -89,8 +121,8 @@ function dailyPage(){
  if(editing===-2)return planner()
  if(editing<0){
   const left=Math.max(0,planned()-progress())
-  return heading('Daily practice')+btn('planner','Exercise library')+targetControl()+
-   (schedule().length?'<h2>'+(left?'Time left · '+fmt(left):'Daily plan complete ✓')+'</h2>'+bar(percent(progress(),planned()))+rows():'<p>Choose at least one exercise</p>')
+  return heading('Daily practice')+btn('planner','Exercise library')+btn('restartCycle','Start with day 1')+targetControl()+
+   (schedule().length?'<h2>'+(left?'Time left · '+fmt(left):'Daily plan complete ✓')+'</h2>'+bar(percent(progress(),planned()))+rows():pool().some(archived)?'<p>Daily plan complete ✓</p>':'<p>Choose at least one exercise</p>')
  }
  const staff=JSON.parse(localStorage.getItem('watarLab')||'{}').staff
  return heading(x?'Edit exercise':'New exercise')+`<form id="dailyForm">
@@ -153,7 +185,7 @@ function stats(){
 function timer(){
  const x=findItem(skill)
  return btn('go2','→ Daily plan')+heading(esc(x.title))+'<p>'+esc(x.info)+'</p><div class="clock" dir="ltr"></div>'+bar(0)+
- '<p>Daily goal: '+fmt(goal(x))+'</p>'+(schedule().includes(x)&&seconds(skill)>=goal(x)?'<button disabled data-a="toggle">Exercise complete ✓</button>':btn('toggle',running?'Pause':'Start timer','primary'))+btn('go2','Save and return')+
+ '<p>Daily goal: '+fmt(goal(x))+'</p>'+(schedule().includes(x)&&seconds(skill)>=goal(x)?'<button disabled data-a="toggle">Exercise complete ✓</button>':btn('toggle',running?'Pause':'Start timer','primary'))+btn('go2','Save and return')+archiveButton(x)+
  '<h2>How did it go?</h2>'+ratings.slice(1).map((r,i)=>btn('rate'+(i+1),r,log()[skill]?.r===i+1?'active':'')).join('')+'<p id="note"></p>'
 }
 document.addEventListener('click',e=>{
@@ -205,7 +237,7 @@ function paint(){
  document.querySelector             ('.track div') .style.width=percent(s,goal(findItem(skill)))+'%'
 }
 function tick(){
- if(date()!==day){running=false;day=date();if(page===5){page=2;editing=-1}if(page!==4&&page!==8&&page!==9)render();return}
+ if(date()!==day){running=false;day=date();rollPlan();if(page===5){page=2;editing=-1}if(page!==4&&page!==8&&page!==9)render();return}
  if(!running)return
  const delta=Math.floor((Date.now()-last)/1000)
  if(delta<1)return
@@ -213,8 +245,8 @@ function tick(){
  const today=state.logs[day]??={}
  const entry=today[skill]??={s:0}
 
- if(schedule().includes(findItem(skill))&&entry.s+delta>=goal(findItem(skill))){
-  entry.s=Math.max(entry.s,goal(findItem(skill)))
+ if(schedule().includes(findItem(skill))&&seconds(skill)+delta>=goal(findItem(skill))){
+  entry.s=entry.s+Math.max(0,goal(findItem(skill))-seconds(skill))
   running=false;save();render();return
  }
  entry.s+=delta;save();paint()
@@ -237,7 +269,7 @@ root.addEventListener('change',e=>{
  }
 })
 function setBudget(minutes       ){
- if(minutes!==budget())state.rotationStart=day
+ if(minutes!==budget())state.groupIndex=0
  p.minutes=minutes
  save();render()
 }
@@ -263,7 +295,7 @@ root.addEventListener('submit',e=>{
  const profile=new FormData(e.target                   )
  state.showOudline=profile.has('oudlineEnabled')
  profile.delete('oudlineEnabled')
- if(Number(profile.get('minutes'))!==budget())state.rotationStart=day
+ if(Number(profile.get('minutes'))!==budget())state.groupIndex=0
  Object.assign(p,Object.fromEntries(profile),{ready:true})
  save();page=0;render();scrollTo(0,0)
 })
@@ -282,7 +314,8 @@ root.addEventListener('click',e=>{
  tick()
  if(a.startsWith('rate')){
  if(!seconds(skill)){document.querySelector('#note') .textContent='Start the timer and practice first.';return}
- log()[skill].r=Number(a.slice(-1));save();render();return}
+ const today=state.logs[day]??={}
+ ;(today[skill]??={s:0}).r=Number(a.slice(-1));save();render();return}
  if(a==='toggle'){running=!running;last=Date.now();render();return}
  running=false
  const i=Number(a.match(/\d+$/)?.[0])
@@ -290,7 +323,17 @@ root.addEventListener('click',e=>{
  if(a.startsWith('go')){page=i;editing=-1}
  if(a==='minutes30'||a==='minutes60'){setBudget(i);return}
  if(a==='planner')editing=-2
- if(a==='restartCycle'){state.rotationStart=day;refreshPlanner();return}
+ if(a==='restartCycle'){
+  if(!confirm('Clear practice history and progress, restore archived exercises and restart at day one?'))return
+  Object.assign(state,{rotationStart:day,planDate:day,groupIndex:0,carry:{},archived:[],logs:{},done:[]})
+  editing=-1;page=2;save();render();scrollTo(0,0);return
+ }
+ if(a.startsWith('archive')){
+  if(archived(findItem(i)))state.archived=state.archived.filter((id       )=>id!==i)
+  else state.archived.push(i)
+  if(page===5){page=2;editing=-1}
+  refreshPlanner();return
+ }
  if(a.startsWith('upItem')||a.startsWith('downItem')){
   const from=routine.indexOf(findItem(i)),to=from+(a.startsWith('upItem')?-1:1)
   if(from>=0&&to>=0&&to<routine.length){
