@@ -1,6 +1,6 @@
 // One practice screen: tuner, metronome, a score to follow, and recording, sharing one audio clock and one microphone.
 import {rhythms,clamp,sound,delayControl,countBars,saveDelay} from './en-beat.js'
-import {label,hz,cents,detect} from './en-music.js'
+import {label,hz,cents,detect,tunerFilter} from './en-music.js'
 import {lineStaff,writtenLabel} from './en-notation.js'
 import {matcher} from './en-follow.js'
 import {archiveScore,openScore,halfFlatOptions} from './en-omr.js'
@@ -106,10 +106,17 @@ function drawControls(){
  $('#pdots').innerHTML=Array.from({length:n},(_,i)=>'<i'+(i?'':' class="first"')+'></i>').join('')
  $('[data-x=along]').classList.toggle('willRecord',p.autoRec);$('#ploop').checked=p.loop;$('#pauto').checked=p.autoRec;$('#phalf').value=p.halfFlat
 }
+let followDelay=0,clickUntil=-Infinity,drumUntil=-Infinity
 function schedule(){
  if(next<ctx.currentTime)next=ctx.currentTime+.01
  while(next<ctx.currentTime+.11){
-  sound(ctx,bus,next,hitAt(k,bar),0)
+  const hit=hitAt(k,bar)
+  sound(ctx,bus,next,hit,0)
+  if(hit&&hit!=='-'&&clickLevel()){
+   const end=next+Math.max(.25,(ctx.outputLatency||0)+.15,((followDelay||0)/1000)+.15)
+   if(hit==='D')drumUntil=end+.25
+   clickUntil=Math.max(clickUntil,end,drumUntil)
+  }
   queue.push({time:next,k,bar})
   next+=stepTime()
   if(++k===perBar()){k=0;bar++}
@@ -204,13 +211,15 @@ async function startMic(){
  ctx.createMediaStreamSource(stream).connect(node).connect(sink).connect(ctx.destination)
  mic={stream,node,sink}
  $('[data-x=mic]').textContent='■ Stop tuner'
- const {a=440,delayMs=0}=lab(),sample=matcher()
+ const {a=440,delayMs=0}=lab(),sample=matcher(),filter=tunerFilter()
+ followDelay=delayMs
  let quiet=0
  node.port.onmessage=({data:{time,samples}})=>{
   if(closed)return stopMic()
   let energy=0
   for(const v of samples)energy+=v*v
-  const rms=Math.sqrt(energy/samples.length),pitch=detect(samples,ctx.sampleRate)
+  const rms=Math.sqrt(energy/samples.length),raw=detect(samples,ctx.sampleRate)
+  const pitch=filter(raw,time,clickLevel()?clickUntil:-Infinity,drumUntil)
   if(pitch&&pitch.confidence>.85){
    quiet=0
    const n=Math.round((69+12*Math.log2(pitch.f/a))*2)/2,c=cents(pitch.f,hz(n,a)),ok=Math.abs(c)<8
@@ -219,7 +228,7 @@ async function startMic(){
    const needle=$('.gauge .needle');needle.style.transform='rotate('+clamp(c,-50,50)*1.8+'deg)'
    $('.ptuner').classList.toggle('ok',ok)
   }else if(++quiet>14){$('#pnote').textContent='—';$('#pcents').textContent='Play a note';$('.gauge .needle').style.transform='';$('.ptuner').classList.remove('ok')}
-  const event=sample(time,pitch,rms)
+  const event=sample(time,raw,rms)
   if(event&&loop&&follow)followHit(event.time-(delayMs||40)/1000,event.f,a)
  }
  return mic

@@ -30,3 +30,20 @@ export const scales=[
 export const scoreNotes=(s,root=s[1])=>s[2].map(q=>root+q/2)
 export const phrases=[[0,1,2,1,0],[0,2,3,2,1,0],[0,1,2,3,4,3,2,0],[2,1,0,1,3,2,1,0]]
 
+
+// Confirm a sustained note before updating the needle during loudspeaker bleed.
+// Use the audio clock, so microphone frame timing survives main-thread stalls.
+export function tunerFilter(){
+ let first=0,last=-Infinity,reference=0
+ return (pitch,time,clickUntil,drumUntil)=>{
+  if(!pitch||pitch.confidence<=.85){reference=0;return null}
+  if(!reference||time-last>.06||Math.abs(cents(pitch.f,reference))>35){
+   first=time
+   reference=pitch.f
+  }
+  last=time
+  // The low drum rings considerably longer than the standard clicks.
+  const hold=time>clickUntil ? 0 : time<=drumUntil ? .21 : .065
+  return time-first>=hold?pitch:null
+ }
+}
