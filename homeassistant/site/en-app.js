@@ -20,7 +20,7 @@ const key='watar1',root=document.querySelector('#root')
 const state=JSON.parse(localStorage.getItem(key)||'null')||{p:{name:'',minutes:30,goal:0,level:0},logs:{},done:[],dark:false}
 const p=state.p
 let page=9,currentTool=5,skill=0,lesson=0,running=false,last=0,day=date()
-const save=()=>{try{localStorage.setItem(key,JSON.stringify(state))}catch{alert('Could not save. Check available storage.')}}
+const save=()=>{try{localStorage.setItem(key,JSON.stringify(state));return true}catch{alert('Could not save. Check available storage.')}}
 const esc=(v='')=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const log=(d=day)    =>state.logs[d]||{}
 const seconds=(i       )=>(state.carry?.[i]||0)+(log()[i]?.s||0)
@@ -31,7 +31,7 @@ const btn=(a       ,t       ,c='')=>`<button type="button" class="${c}" data-a="
 const heading=(t       )=>'<h1>'+t+'</h1>'
 const num=(i       )=>(i+1).toLocaleString('en-US',{minimumIntegerDigits:2})
 const ratings=['','Needs review','Fair','Confident']
-                                                                                                           
+                                                                                                                                         
 const routine           =state.routine??=exercises.map(([title,info],id)=>({id,title,info}))
 for(const x of routine){
  if(!exercises[x.id])continue
@@ -112,7 +112,7 @@ let editing=-1
 function rows(){
  return schedule().map((x,j)=>{
   const s=seconds(x.id),t=goal(x)
-  const details=[x.everyDay?'Every day':'',names[x.id],x.score?'♫ '+x.score.notes.length+' notes':'',x.bpm?x.bpm+' beats':'',s?fmt(s):''].filter(Boolean).join(' · ')
+  const details=[x.pdf?'PDF':'',x.everyDay?'Every day':'',names[x.id],x.score?'♫ '+x.score.notes.length+' notes':'',x.bpm?x.bpm+' beats':'',s?fmt(s):''].filter(Boolean).join(' · ')
   return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'→'}</i>`,'line')+archiveButton(x)+'</div>'
  }).join('')
 }
@@ -127,12 +127,15 @@ function dailyPage(){
  const staff=JSON.parse(localStorage.getItem('watarLab')||'{}').staff
  return heading(x?'Edit exercise':'New exercise')+`<form id="dailyForm">
  <label>Exercise name<input name="title" required maxlength="80" pattern=".*\\S.*" value="${esc(x?.title)}"></label>
- <label>Instructions (optional)<input name="info" maxlength="500" value="${esc(x?.info)}"></label>
+ <label>Instructions (Optional)<input name="info" maxlength="500" value="${esc(x?.info)}"></label>
  <div class="fields"><label>Exercise duration in minutes<input name="duration" type="number" required min="1" max="240" value="${x?duration(x):5}"></label>
  <label>Metronome tempo<input name="bpm" type="number" required min="30" max="220" value="${x?.bpm||staff?.bpm||80}"></label></div>
  <label>Score<select name="sheet">${x?.score?'<option value="keep">Keep attached score</option>':''}<option value="">No score</option>
  ${staff?.notes?.length?'<option value="copy">Attach a copy of the current score · '+staff.notes.length+' notes</option>':''}</select></label>
  <small>Write or upload music in “Score” then attach a copy here.</small>
+ <label>PDF · Optional<input type="file" name="attachment" accept=".pdf,application/pdf"></label>
+ <small>The file is stored only in this browser</small>
+ ${x?.pdf?'<p style="overflow-wrap:anywhere">'+esc(x.pdf.name)+' '+btn('viewPdf'+x.id,'Open file')+'</p><label class="integration"><input type="checkbox" name="detach">Remove file</label>':''}
  <p><button class="primary">Save exercise</button>${btn('planner','Cancel')}${x?btn('removeItem'+x.id,'Delete exercise'):''}</p></form>`
 }
 const counts         =state.courseCounts??=[0,0]
@@ -160,9 +163,66 @@ function home(){
 function options(k       ,label       ,values         ){
 return `<label>${label}<select name="${k}">${values.map((v,i)=>`<option value="${i}" ${+p[k]===i?'selected':''}>${v}</option>`).join('')}</select></label>`
 }
+async function pdfFile(key       ,value           )             {
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open('watar-practice-pdf',1)
+  req.onupgradeneeded=()=>req.result.createObjectStore('files')
+  req.onerror=()=>reject(req.error)
+  req.onsuccess=()=>{
+   const db=req.result
+   const tx=db.transaction('files',value===undefined?'readonly':'readwrite')
+   const store=tx.objectStore('files')
+   const op=value===undefined?store.get(key):value===null?store.delete(key):store.put(value,key)
+   tx.oncomplete=()=>resolve(op.result)
+   tx.onabort=()=>reject(tx.error)
+   db.close()
+  }
+ })
+}
+async function loadPdf(file     ){
+ const lib=await import('./pdf.js')
+ lib.GlobalWorkerOptions.workerSrc='./pdf.worker.js'
+ const task=lib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false})
+ try{return await task.promise}catch(e){await task.destroy();throw e}
+}
+async function viewPdf(x         ){
+ const dialog=document.createElement('dialog')
+ dialog.style.cssText='width:min(94vw,960px);padding:10px;border:0;max-height:92vh'
+ dialog.innerHTML='<div style="position:sticky;top:0;background:Canvas;color:CanvasText"><button>Close</button><button>Previous</button><span></span><button>Next</button></div><canvas style="width:100%"></canvas>'
+ const [close,prev,next]=dialog.querySelectorAll('button')
+ const canvas=dialog.querySelector('canvas') 
+ const status=dialog.querySelector('span') 
+ document.body.append(dialog)
+ dialog.showModal()
+ close.onclick=()=>dialog.close()
+ let pdf    ,n=1
+ dialog.onclose=()=>{dialog.remove();pdf?.destroy()}
+ prev.disabled=next.disabled=true
+ async function draw(){
+  prev.disabled=next.disabled=true
+  try{
+   const page=await pdf.getPage(n)
+   const base=page.getViewport({scale:1})
+   const viewport=page.getViewport({scale:Math.min(1800/base.width,2400/base.height)})
+   canvas.width=viewport.width;canvas.height=viewport.height
+   await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise
+   status.textContent=n+' / '+pdf.numPages
+   dialog.scrollTop=0
+   prev.disabled=n===1;next.disabled=n===pdf.numPages
+  }catch{status.textContent='Unable to display PDF'}
+ }
+ prev.onclick=()=>{n--;draw()}
+ next.onclick=()=>{n++;draw()}
+ status.textContent='…'
+ try{
+  pdf=await loadPdf(await pdfFile(x.pdf .key))
+  if(!dialog.open){pdf.destroy();return}
+  await draw()
+ }catch{status.textContent='Unable to display PDF'}
+}
 function settings(){
  const ability=['Not yet','A little','Confidently']
- return heading('My plan')+`<form><label class="integration"><input type="checkbox" name="oudlineEnabled" ${state.showOudline?'checked':''}>Show the Oudline link in Watar</label>
+ return heading('My plan')+btn('restartCycle','Start with day 1')+`<form><label class="integration"><input type="checkbox" name="oudlineEnabled" ${state.showOudline?'checked':''}>Show the Oudline link in Watar</label>
 <small>Optional for subscribers. Sign in to Oudline and update your progress in Watar manually. Hiding the link keeps your progress.</small><h2>Practice profile</h2><div class="fields">${[['name','Name'],['experience','How long have you played?'],['style','Favorite music'],['tuning','Oud tuning']].map(([k,t])=>`<label>${t}<input name="${k}" maxlength="36" value="${esc(p[k])}"></label>`).join('')}
  ${options('level','Level',levels)}${options('goal','Focus',names)}
  <label>Daily practice minutes<input type="number" name="minutes" required min="1" max="240" value="${p.minutes}"></label></div>
@@ -184,8 +244,8 @@ function stats(){
 }
 function timer(){
  const x=findItem(skill)
- return btn('go2','→ Daily plan')+heading(esc(x.title))+'<p>'+esc(x.info)+'</p><div class="clock" dir="ltr"></div>'+bar(0)+
- '<p>Daily goal: '+fmt(goal(x))+'</p>'+(schedule().includes(x)&&seconds(skill)>=goal(x)?'<button disabled data-a="toggle">Exercise complete ✓</button>':btn('toggle',running?'Pause':'Start timer','primary'))+btn('go2','Save and return')+archiveButton(x)+
+ return btn('go2','→ Daily plan')+heading(esc(x.title))+(x.pdf?btn('viewPdf'+x.id,'Open file · PDF','primary'):'')+'<p>'+esc(x.info)+'</p><div class="clock" dir="ltr"></div>'+bar(0)+
+ '<p>Daily goal: '+fmt(goal(x))+'</p>'+(schedule().includes(x)&&seconds(skill)>=goal(x)?'<button disabled data-a="toggle">Exercise complete ✓</button>':btn('toggle',running?'Pause':'Start timer','primary'))+btn('go2','Save and return')+btn('restartTimer','Restart exercise')+archiveButton(x)+
  '<h2>How did it go?</h2>'+ratings.slice(1).map((r,i)=>btn('rate'+(i+1),r,log()[skill]?.r===i+1?'active':'')).join('')+'<p id="note"></p>'
 }
 document.addEventListener('click',e=>{
@@ -273,7 +333,7 @@ function setBudget(minutes       ){
  p.minutes=minutes
  save();render()
 }
-root.addEventListener('submit',e=>{
+root.addEventListener('submit',async e=>{
  e.preventDefault()
  if((e.target                   ).id==='timePlan'){
   setBudget(Number(new FormData(e.target                   ).get('dailyMinutes')))
@@ -282,10 +342,33 @@ root.addEventListener('submit',e=>{
  if(page===2){
   const f=new FormData(e.target                   ),old=findItem(editing)
   const score=f.get('sheet')==='keep'?old?.score:f.get('sheet')==='copy'?JSON.parse(localStorage.getItem('watarLab')||'{}').staff:undefined
-  const item={id:editing,everyDay:old?.everyDay,title:String(f.get('title')).trim(),info:String(f.get('info')),minutes:Number(f.get('duration')),bpm:Number(f.get('bpm')),score}
+  const form=e.target                   
+  const file=f.get('attachment')        
+  let pdf=f.has('detach')?undefined:old?.pdf
+  if(file?.name){
+   const submit=form.querySelector('button.primary') 
+   if(submit.hasAttribute('disabled'))return
+   submit.setAttribute('disabled','')
+   try{
+    const doc=await loadPdf(file)
+    await doc.destroy()
+    pdf={key:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),name:file.name}
+    await pdfFile(pdf.key,file)
+    if(!form.isConnected){await pdfFile(pdf.key,null);return}
+   }catch{alert('Could not save file. Choose a valid PDF and check available storage.');return}
+   finally{submit.removeAttribute('disabled')}
+  }
+  const item={pdf,id:editing,everyDay:old?.everyDay,title:String(f.get('title')).trim(),info:String(f.get('info')),minutes:Number(f.get('duration')),bpm:Number(f.get('bpm')),score}
   if(old)routine[routine.indexOf(old)]=item
   else {routine.push(item);state.rotation?.push(item.id);state.nextItem=editing+1}
-  save();editing=-2;render();scrollTo(0,0);return
+  if(!save()){
+   if(old)routine[routine.indexOf(item)]=old
+   else{routine.pop();state.rotation.pop();state.nextItem=editing}
+   if(pdf&&pdf!==old?.pdf)await pdfFile(pdf.key,null)
+   return
+  }
+  if(old?.pdf&&pdf!==old.pdf)pdfFile(old.pdf.key,null).catch(console.warn)
+  editing=-2;render();scrollTo(0,0);return
  }
  if(page===7){
  const data=new FormData(e.target                   )
@@ -303,6 +386,15 @@ root.addEventListener('click',e=>{
  const action=(e.target           ).closest('button')?.dataset
  const a=action?.a
  if(!a)return
+ if(a.startsWith('viewPdf')){viewPdf(findItem(Number(a.slice(7))));return}
+ if(a==='restartTimer'){
+  tick()
+  if(page!==5||!confirm('Reset this timer to zero and keep practice history?'))return
+  running=false
+  state.carry??={}
+  state.carry[skill]=-(log()[skill]?.s||0)
+  save();render();return
+ }
  if(a==='language'){
   tick()
   sessionStorage.setItem('watarView',JSON.stringify({page,skill,lesson,currentTool,library:page===2&&editing===-2}))
@@ -347,7 +439,8 @@ root.addEventListener('click',e=>{
  if(a.startsWith('editItem'))editing=i
  if(a.startsWith('removeItem')){
   if(!confirm('Remove this exercise? Your practice time will be kept.'))return
-  routine.splice(routine.indexOf(findItem(i)),1);state.rotation=state.rotation.filter((id       )=>id!==i);editing=-2;save()
+  const attachment=findItem(i).pdf
+  routine.splice(routine.indexOf(findItem(i)),1);state.rotation=state.rotation.filter((id       )=>id!==i);editing=-2;if(save()&&attachment)pdfFile(attachment.key,null).catch(console.warn)
  }
  if(a.startsWith('play')){skill=i;page=5}
  if(a.startsWith('lesson')){lesson=i;page=6}
