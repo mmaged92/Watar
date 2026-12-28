@@ -100,7 +100,7 @@ function planner(){
   const move=(dir       ,label       ,arrow       ,disabled        )=>'<button type="button" data-a="'+dir+x.id+'" aria-label="'+label+' · '+esc(x.title)+'" '+(disabled?'disabled':'')+'>'+arrow+'</button>'
   return '<div class="poolRow"><label><input type="checkbox" name="pick" value="'+x.id+'" '+(picks.includes(x)?'checked':'')+'>'+esc(x.title)+'</label>'+
    '<small>'+duration(x)+' دقيقة'+(!picks.includes(x)||x.everyDay?'':days.length?' · اليوم '+days.join(', '):' · لا يتسع الوقت')+'</small>'+
-   '<label class="pinDaily"><input type="checkbox" name="dailyPin" value="'+x.id+'" '+(x.everyDay?'checked':'')+'>كل يوم</label>'+
+   '<label class="pinDaily"><input type="checkbox" name="dailyPin" value="'+x.id+'" '+(x.everyDay?'checked':'')+ '>'+(x.everyDay?pinBadge:'كل يوم')+'</label>'+
    '<div>'+move('upItem','تحريك لأعلى','↑',i===0)+move('downItem','تحريك لأسفل','↓',i===routine.length-1)+btn('play'+x.id,'تمرّن')+btn('editItem'+x.id,'تعديل')+archiveButton(x)+'</div></div>'
  }).join('')
 }
@@ -109,11 +109,12 @@ function refreshPlanner(){
  save();render();scrollTo(0,y)
 }
 let editing=-1
+const pinBadge='<span class="dailyBadge"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path transform="rotate(35 12 12)" d="M6 2h12v3h-2v6l3 3v2h-6l-1 7-1-7H5v-2l3-3V5H6z"/></svg>مثبت · كل يوم</span>'
 function rows(){
  return schedule().map((x,j)=>{
   const s=seconds(x.id),t=goal(x)
-  const details=[x.pdf?'PDF':'',x.everyDay?'كل يوم':'',names[x.id],x.score?'♫ '+x.score.notes.length+' نغمة':'',x.bpm?x.bpm+' نبضة':'',s?fmt(s):''].filter(Boolean).join(' · ')
-  return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'←'}</i>`,'line')+archiveButton(x)+'</div>'
+  const details=[x.pdf?'PDF':'',names[x.id],x.score?'♫ '+x.score.notes.length+' نغمة':'',x.bpm?x.bpm+' نبضة':'',s?fmt(s):''].filter(Boolean).join(' · ')
+  return '<div class="exercise">'+btn('play'+x.id,`<em>${num(j)}</em><span>${x.everyDay?pinBadge:''}${esc(x.title)}<small>${details}</small>${bar(percent(s,t))}</span><b>${fmt(t)}</b><i>${s>=t?'✓':'←'}</i>`,'line')+archiveButton(x)+'</div>'
  }).join('')
 }
 function dailyPage(){

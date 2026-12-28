@@ -506,3 +506,5 @@ main:has(#practice.daily)>p{margin:8px 0;line-height:1.65}
 .planTotal{font-weight:600;color:var(--green)}
 .poolRow small{max-width:145px;overflow-wrap:anywhere}
 @media(max-width:740px){#timePlan label{flex-basis:100%}.poolRow small{max-width:150px}}
+
+.exercise .line .dailyBadge,.pinDaily .dailyBadge{display:flex;align-items:center;gap:4px;width:fit-content;padding:2px 7px;border-radius:6px;background:#ffe2ac;color:#563807;font-size:12px;font-weight:700;line-height:1.6;margin-block-end:3px}
