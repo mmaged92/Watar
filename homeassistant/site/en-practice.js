@@ -113,7 +113,7 @@ function schedule(){
   const hit=hitAt(k,bar)
   sound(ctx,bus,next,hit,0)
   if(hit&&hit!=='-'&&clickLevel()){
-   const end=next+Math.max(.25,(ctx.outputLatency||0)+.15,((followDelay||0)/1000)+.15)
+   const end=next+Math.max(.35,(ctx.outputLatency||0)+.25,((followDelay||0)/1000)+.25)
    if(hit==='D')drumUntil=end+.25
    clickUntil=Math.max(clickUntil,end,drumUntil)
   }
@@ -204,7 +204,7 @@ async function startMic(){
  await audio()
  if(!navigator.mediaDevices||!ctx.audioWorklet)throw say('The microphone requires a secure connection (HTTPS). Open Watar via watar.moneynut.online.')||Error()
  await ctx.audioWorklet.addModule('./listener.js')
- const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:false})
+ const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false},video:false})
  if(closed||requestedVisit!==visit||view===9&&!$('#practice .ptuner')?.offsetWidth){stream.getTracks().forEach(t=>t.stop());return null}
  const node=new AudioWorkletNode(ctx,'watar-listener')
  const sink=ctx.createGain();sink.gain.value=0
@@ -219,7 +219,7 @@ async function startMic(){
   let energy=0
   for(const v of samples)energy+=v*v
   const rms=Math.sqrt(energy/samples.length),raw=detect(samples,ctx.sampleRate)
-  const pitch=filter(raw,time,clickLevel()?clickUntil:-Infinity,drumUntil)
+  const pitch=filter(raw,time,clickUntil,drumUntil)
   if(pitch&&pitch.confidence>.85){
    quiet=0
    const n=Math.round((69+12*Math.log2(pitch.f/a))*2)/2,c=cents(pitch.f,hz(n,a)),ok=Math.abs(c)<8
@@ -227,7 +227,7 @@ async function startMic(){
    $('#pcents').textContent=(ok?'In tune ✓':(c>0?'Sharp by ':'Flat by ')+Math.abs(Math.round(c))+' cents')+' · '+pitch.f.toFixed(1)+' Hz'
    const needle=$('.gauge .needle');needle.style.transform='rotate('+clamp(c,-50,50)*1.8+'deg)'
    $('.ptuner').classList.toggle('ok',ok)
-  }else if(++quiet>14){$('#pnote').textContent='—';$('#pcents').textContent='Play a note';$('.gauge .needle').style.transform='';$('.ptuner').classList.remove('ok')}
+  }else if(++quiet>(time<=drumUntil?24:14)){$('#pnote').textContent='—';$('#pcents').textContent='Play a note';$('.gauge .needle').style.transform='';$('.ptuner').classList.remove('ok')}
   const event=sample(time,raw,rms)
   if(event&&loop&&follow)followHit(event.time-(delayMs||40)/1000,event.f,a)
  }
