@@ -41,7 +41,7 @@ export function studio(){
 </div>
 <div class="pcard pmetro">
  <h3>Metronome</h3>
- <div class="pbpm" dir="ltr"><button data-x="minus" aria-label="Slower">−</button><output id="pbpm">${p.bpm}</output><button data-x="plus" aria-label="Faster">+</button></div>
+ <div class="pbpm" dir="ltr"><button data-x="minus" aria-label="Slower">−</button><input id="pbpm" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="Beats per minute" value="${p.bpm}"><button data-x="plus" aria-label="Faster">+</button></div>
  <small>BPM</small>
  <div class="prange" dir="ltr"><span>30</span><input type="range" min="30" max="220" value="${p.bpm}" id="ptempo" aria-label="Tempo"><span>220</span></div>
  
@@ -94,7 +94,7 @@ function hitAt(i,b){
 }
 function tempo(v){
  p.bpm=clamp(Math.round(v),30,220);save()
- $('#pbpm').textContent=p.bpm;$('#ptempo').value=p.bpm
+ $('#pbpm').value=p.bpm;$('#ptempo').value=p.bpm
  if(follow)layout()
 }
 function drawControls(){
@@ -427,6 +427,19 @@ export function mount(log){
  closed=false;logTime=log||(()=>{})
  const el=document.querySelector('#practice')
  drawControls();drawTakes()
+ const bpm=$('#pbpm')
+ bpm.onfocus=()=>bpm.select()
+ bpm.onkeydown=e=>{
+  if(e.key==='Escape')bpm.value=p.bpm
+  else if(e.key!=='Enter')return
+  e.preventDefault()
+  bpm.blur()
+ }
+ bpm.onblur=()=>{
+  const digits=bpm.value.trim().replace(/[٠-٩۰-۹]/g,c=>c.charCodeAt(0)%16)
+  if(/^[0-9]+$/.test(digits))tempo(Number(digits))
+  else bpm.value=p.bpm
+ }
  el.oninput=e=>{
   if(e.target.id==='pseek'&&score){
    const i=+e.target.value-1
