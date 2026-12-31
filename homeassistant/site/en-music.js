@@ -30,24 +30,3 @@ export const scales=[
 export const scoreNotes=(s,root=s[1])=>s[2].map(q=>root+q/2)
 export const phrases=[[0,1,2,1,0],[0,2,3,2,1,0],[0,1,2,3,4,3,2,0],[2,1,0,1,3,2,1,0]]
 
-
-// Confirm a sustained note before updating the needle during loudspeaker bleed.
-// Use the audio clock, so microphone frame timing survives main-thread stalls.
-export function tunerFilter(){
- let first=0,last=-Infinity,reference=0
- return (pitch,time,clickUntil,drumUntil)=>{
-  if(!pitch||pitch.confidence<=.85){reference=0;return null}
-  if(!reference||time-last>.06||Math.abs(cents(pitch.f,reference))>25){
-   first=time
-   reference=pitch.f
-  }
-  last=time
-  // Require longer confirmation for the actual oscillator frequencies and
-  // their subharmonics. A sustained instrument at the same pitch still passes.
-  const matches=f=>Math.abs(cents(pitch.f*Math.max(1,Math.round(f/pitch.f)),f))<55
-  const drum=time<=drumUntil&&[145,229.1,383,619].some(matches)
-  const click=[950,1472.5,722,530].some(matches)
-  const hold=time>clickUntil ? 0 : drum ? .22 : click ? .12 : .065
-  return time-first>=hold?pitch:null
- }
-}

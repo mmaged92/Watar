@@ -1,6 +1,6 @@
 // One practice screen: tuner, metronome, a score to follow, and recording, sharing one audio clock and one microphone.
 import {rhythms,clamp,sound,delayControl,countBars,saveDelay} from './en-beat.js'
-import {label,hz,cents,detect,tunerFilter} from './en-music.js'
+import {label,hz,cents,detect} from './en-music.js'
 import {lineStaff,writtenLabel} from './en-notation.js'
 import {matcher} from './en-follow.js'
 import {archiveScore,openScore,halfFlatOptions} from './en-omr.js'
@@ -106,17 +106,10 @@ function drawControls(){
  $('#pdots').innerHTML=Array.from({length:n},(_,i)=>'<i'+(i?'':' class="first"')+'></i>').join('')
  $('[data-x=along]').classList.toggle('willRecord',p.autoRec);$('#ploop').checked=p.loop;$('#pauto').checked=p.autoRec;$('#phalf').value=p.halfFlat
 }
-let followDelay=0,clickUntil=-Infinity,drumUntil=-Infinity
 function schedule(){
  if(next<ctx.currentTime)next=ctx.currentTime+.01
  while(next<ctx.currentTime+.11){
-  const hit=hitAt(k,bar)
-  sound(ctx,bus,next,hit,0)
-  if(hit&&hit!=='-'&&clickLevel()){
-   const end=next+Math.max(.35,(ctx.outputLatency||0)+.25,((followDelay||0)/1000)+.25)
-   if(hit==='D')drumUntil=end+.25
-   clickUntil=Math.max(clickUntil,end,drumUntil)
-  }
+  sound(ctx,bus,next,hitAt(k,bar),0)
   queue.push({time:next,k,bar})
   next+=stepTime()
   if(++k===perBar()){k=0;bar++}
@@ -204,22 +197,20 @@ async function startMic(){
  await audio()
  if(!navigator.mediaDevices||!ctx.audioWorklet)throw say('The microphone requires a secure connection (HTTPS). Open Watar via watar.moneynut.online.')||Error()
  await ctx.audioWorklet.addModule('./listener.js')
- const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false},video:false})
+ const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:false})
  if(closed||requestedVisit!==visit||view===9&&!$('#practice .ptuner')?.offsetWidth){stream.getTracks().forEach(t=>t.stop());return null}
  const node=new AudioWorkletNode(ctx,'watar-listener')
  const sink=ctx.createGain();sink.gain.value=0
  ctx.createMediaStreamSource(stream).connect(node).connect(sink).connect(ctx.destination)
  mic={stream,node,sink}
  $('[data-x=mic]').textContent='■ Stop tuner'
- const {a=440,delayMs=0}=lab(),sample=matcher(),filter=tunerFilter()
- followDelay=delayMs
+ const {a=440,delayMs=0}=lab(),sample=matcher()
  let quiet=0
  node.port.onmessage=({data:{time,samples}})=>{
   if(closed)return stopMic()
   let energy=0
   for(const v of samples)energy+=v*v
-  const rms=Math.sqrt(energy/samples.length),raw=detect(samples,ctx.sampleRate)
-  const pitch=filter(raw,time,clickUntil,drumUntil)
+  const rms=Math.sqrt(energy/samples.length),pitch=detect(samples,ctx.sampleRate)
   if(pitch&&pitch.confidence>.85){
    quiet=0
    const n=Math.round((69+12*Math.log2(pitch.f/a))*2)/2,c=cents(pitch.f,hz(n,a)),ok=Math.abs(c)<8
@@ -227,8 +218,8 @@ async function startMic(){
    $('#pcents').textContent=(ok?'In tune ✓':(c>0?'Sharp by ':'Flat by ')+Math.abs(Math.round(c))+' cents')+' · '+pitch.f.toFixed(1)+' Hz'
    const needle=$('.gauge .needle');needle.style.transform='rotate('+clamp(c,-50,50)*1.8+'deg)'
    $('.ptuner').classList.toggle('ok',ok)
-  }else if(++quiet>(time<=drumUntil?24:14)){$('#pnote').textContent='—';$('#pcents').textContent='Play a note';$('.gauge .needle').style.transform='';$('.ptuner').classList.remove('ok')}
-  const event=sample(time,raw,rms)
+  }else if(++quiet>14){$('#pnote').textContent='—';$('#pcents').textContent='Play a note';$('.gauge .needle').style.transform='';$('.ptuner').classList.remove('ok')}
+  const event=sample(time,pitch,rms)
   if(event&&loop&&follow)followHit(event.time-(delayMs||40)/1000,event.f,a)
  }
  return mic
