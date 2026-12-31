@@ -109,6 +109,10 @@ function jinsParts(){
 }
 const intervalLabel=q=>(q>=4?String(Math.floor(q/4)):'')+['','¼','½','¾'][q%4]
 let maqTimer,maqMode=0,echoIndex=0,quiz=null
+function maqNotes(seq,index,accs=scaleAcc(seq)){
+ const keys=seq.map((n,i)=>'<button data-l="tone'+i+'" aria-label="'+writtenLabel(n,accs[i])+'">'+writtenLabel(n,accs[i],true)+'</button>').join('')
+ return scaleStaff(seq,i=>'tone'+i,writtenLabel,accs)+'<div class="maqSteps" dir="ltr" aria-label="المسافات بالتون">'+scales[index][2].slice(1).map((q,i)=>'<span>'+intervalLabel(q-scales[index][2][i])+'</span>').join('')+'</div><div class="maqKeys" dir="ltr">'+keys+'</div>'
+}
 function academy(){
  const seq=current(),saved=JSON.parse(localStorage.getItem('watarMaqamat')||'{}')
  echoIndex=0;quiz=null
@@ -116,14 +120,13 @@ function academy(){
  const modes=tabs.map((t,i)=>'<button data-l="mode'+i+'" aria-pressed="'+(maqMode===i)+'">'+t+'</button>').join('')
  const stars=scaleList.filter((_,i)=>saved[i]).length
  const head='<div class="maq"><div class="maqModes">'+modes+'</div>'
- if(maqMode===2)return head+'<div class="maqQuiz"><h2>'+'ما المقام؟'+'</h2>'+b('ask','▶ '+'استماع')+'<div id="maqChoices"></div><p id="maqStatus" role="status"></p></div></div>'
+ if(maqMode===2)return head+'<div class="maqQuiz"><h2>'+'ما المقام؟'+'</h2>'+b('ask','▶ '+'استماع')+'<div id="quizNotes" style="margin-top:16px"></div><div id="maqChoices"></div><p id="maqStatus" role="status"></p></div></div>'
  const accs=scaleAcc(seq)
- const keys=seq.map((n,i)=>'<button data-l="tone'+i+'" aria-label="'+writtenLabel(n,accs[i])+'">'+writtenLabel(n,accs[i],true)+'</button>').join('')
  const groups=Object.entries(jinsParts()).map(([action,[title,name,steps]])=>
   b(action,'<strong>'+title+'</strong><span>▶ '+name+'</span><small dir="ltr">'+steps.map(i=>writtenLabel(seq[i],accs[i],true)).join(' · ')+'</small>')).join('')
  return head+'<div class="maqSelect">'+scaleSel()+'<span id="maqStars">★ '+stars+' / 8</span></div>'+
  '<div class="maqActions">'+(maqMode?b('example','▶ اسمع وكرّر'):b('up','▶ السلم')+b('example','جملة تدريبية')+'<label class="integration"><input type="checkbox" id="maqLoop">تكرار</label>')+b('stop','إيقاف')+'</div>'+
- scaleStaff(seq,i=>'tone'+i,writtenLabel,accs)+'<div class="maqSteps" dir="ltr" aria-label="المسافات بالتون">'+scales[scale][2].slice(1).map((q,i)=>'<span>'+intervalLabel(q-scales[scale][2][i])+'</span>').join('')+'</div><div class="maqKeys" dir="ltr">'+keys+'</div>'+
+ maqNotes(seq,scale,accs)+
  (maqMode?'':'<div class="ajnas">'+groups+'</div>')+
  '<p role="status" id="maqStatus">'+(maqMode?'استمع ثم كرّر الجملة على المفاتيح':scales[scale][4])+'</p>'+
  '<details><summary>'+'تفاصيل المقام والمقارنة'+'</summary>'+maqDetails()+'</details></div>'
@@ -139,12 +142,27 @@ function maqAction(a,i){
   if(!quiz||quiz.done){
    const index=rand(scales.length),choices=new Set([index])
    while(choices.size<3)choices.add(rand(scales.length))
-   quiz={index,done:false}
+   quiz={index,done:false,notes:scoreNotes(scales[index],60)}
+   $('#quizNotes').innerHTML=maqNotes(quiz.notes,index)
    $('#maqChoices').innerHTML=[...choices].sort((x,y)=>x-y).map(j=>b('answer'+j,scaleList[j])).join('')
    status.textContent=''
    $('[data-l=ask]').textContent='▶ '+'إعادة'
   }
-  play(scoreNotes(scales[quiz.index],60).slice(0,5).concat(60))
+  clearTimeout(maqTimer)
+  const degrees=[0,1,2,3,4,0],step=.52
+  play(degrees.map(j=>quiz.notes[j]),step)
+  let pos=0
+  function advanceQuiz(){
+   highlight(degrees[pos++])
+   if(pos<=degrees.length)maqTimer=setTimeout(advanceQuiz,step*1000)
+  }
+  advanceQuiz()
+  return true
+ }
+ if(maqMode===2&&quiz&&a.startsWith('tone')){
+  clearTimeout(maqTimer)
+  highlight(i);play([quiz.notes[i]])
+  maqTimer=setTimeout(()=>highlight(),450)
   return true
  }
  if(a.startsWith('answer')&&quiz&&!quiz.done){
