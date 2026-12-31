@@ -159,7 +159,7 @@ function maqAction(a,i){
  if(['example','up','down','lower','upper'].includes(a)){
   const degrees=seq.map((_,j)=>j)
   const steps=jinsParts()[a]?.[2]??(a==='example'?pattern:a==='down'?degrees.reverse():degrees)
-  const step=60/Number(document.querySelector('#pbpm').textContent)
+  const step=60/(Number(document.querySelector('#ptempo')?.value)||80)
   play(steps.map(j=>seq[j]),step)
   echoIndex=-1
   let k=0
